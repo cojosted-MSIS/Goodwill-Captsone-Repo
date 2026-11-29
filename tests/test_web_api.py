@@ -40,6 +40,8 @@ WORKER_ROUTES = [
     ("POST", "/api/v1/queries/status", {"status_type": "id_document", "client_id": "HMIS-C-000101"}),
     ("POST", "/api/v1/queries/no-contact", {}),
     ("GET", "/api/v1/clients/HMIS-C-000101/details", None),
+    ("GET", "/api/v1/dictation", None),
+    ("POST", "/api/v1/dictation", {}),
     ("POST", "/api/v1/held/INT-0001/searched", {}),
     ("POST", "/api/v1/held/UPD-0001/client", {"client_id": "HMIS-C-000109"}),
     ("POST", f"/api/v1/drafts/{REF}/confirm", {"version": 1}),

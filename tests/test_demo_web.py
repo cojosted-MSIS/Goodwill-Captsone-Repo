@@ -464,3 +464,9 @@ def test_e4_opens_client_details_for_the_looked_up_client(demo_app):
     _, refs, text, shown, _, _ = walk(demo_app)
     assert refs["E4"] == "HMIS-C-000101" and "/app/#/clients/HMIS-C-000101" in shown
     assert "E4. Client details after a lookup" in text and "Never an SSN" in text and "client ID only" in text
+
+
+def test_g_gives_the_words_to_say_and_typed_fallback_text(demo_app):
+    _, _, text, shown, _, _ = walk(demo_app)
+    assert "SCENARIO G" in text and demo_web.G_SPOKEN in text and demo_web.G_TYPED in text and "/app/#/update" in shown
+    assert "can mishear" in text and "never kept" in text

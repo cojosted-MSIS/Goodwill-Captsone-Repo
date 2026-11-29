@@ -58,6 +58,7 @@ The web demo stops at once, and says what to run, if the sealing key or a demo p
 | E1 to E3 | The four questions: a SW briefing, a lookup and a status check, and the 60-day no-contact watchlist; then the staff query log. |
 | E4 | Client details after a lookup: Jordan Sample's enrollment, open items, and the 10 most recent case notes and services. |
 | F | Offline capture: network off, write a note, "Saved on device", network on, it uploads and appears as In review, then review and Confirm. |
+| G | Dictation: speak a note, check the words, then Draft my note (typed fallback text in the script). |
 
 At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the server's drafts and audit, and the device), **S** skips the optional step (the duplicate after A, or all of F), **K** stops or starts the app server, and **Ctrl+C** stops everything.
 
@@ -68,6 +69,10 @@ At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the serv
 ## Client details after a lookup (add-client-details)
 
 A worker can press **Open client details** on a lookup result to see that one client's full name, date of birth, current enrollment (project and start date), quadrant, last contact, open items, and the 10 most recent case notes and services with their text, newest first. This deliberately relaxes the minimal-replies rule for one explicit, audited action, and is [TBC with Goodwill and Horizon House] (GW-19 in `docs/QUESTIONS.md`). The guardrails: workers only (supervisors and staff get 403); read-only through fixed views with no SSN column (`v_client_details`, `v_enrollment_details`, `v_case_notes`); SSN digits written in a case note hidden before it is shown; a hidden record or a client outside the worker's project reads exactly like none; one audit event with the client ID only; `no-store`, never kept on the device, and unavailable offline. The other query results and the email replies are unchanged. Code: `app/client_details.py`, `app/hmis_reader.py`, `GET /api/v1/clients/{client_id}/details`.
+
+## Dictation (add-dictation)
+
+A microphone button on the note screens records up to 120 seconds; the server turns it into text, which goes into the note box for the worker to edit. Nothing is drafted or sent until the worker presses Draft my note. **Transcription can mishear names, dates, and numbers, so the review screen remains the safeguard.** `POST /api/v1/dictation` is workers only, with the CSRF token, rate limited, at most 120 seconds and 5 MB. The audio is processed in memory (faster-whisper decodes from `io.BytesIO`), never written to disk, stored, logged, audited, cached, or put on the device; the answer is the transcript only, `no-store`, after the same SSN masking and refusal as typed text. The audit keeps seconds and characters only. Provider: `dictation.provider` is `local` (default), `hosted` (off unless configured, [TBC with Goodwill]), or `off`. faster-whisper is optional: `pip install -e .[dictation]` (about 91 MB), then the `base` model (about 148 MB) downloads on first use into the Hugging Face cache. Without it, the button says dictation is not set up. Offline dictation is in `docs/FUTURE.md`; open questions are GW-20 to GW-22.
 
 ## How offline works, and what protects it
 

@@ -120,6 +120,7 @@ def run(args: argparse.Namespace) -> None:
     if args.only in ("all", "web", "sync"):
         run_sync(args, out / "web", browser, passwords)
         run_demo_switch(args, out / "web", browser, passwords)
+        run_dictation(args, out / "web", browser, passwords)
     write_index(out)
 
 
@@ -299,6 +300,20 @@ def run_demo_switch(args: argparse.Namespace, out: Path, browser: str, passwords
         print(run.stdout, end="")
         if run.returncode != 0:
             sys.exit(f"The demo switch screenshots stopped: {run.stderr.strip()[-2000:]}\nServer logs: {servers.logs}")
+
+
+def run_dictation(args: argparse.Namespace, out: Path, browser: str, passwords: dict[str, str]) -> None:
+    """The dictation panel's states (STAGED, see scripts/dictation_screenshots.mjs), on servers without the demo mode."""
+    out.mkdir(parents=True, exist_ok=True)
+    db = Path(tempfile.mkdtemp(prefix="dictation-shots-db-")) / "intake.db"
+    with fresh_servers(args.port, email_channel=False, db=str(db)) as servers:
+        plan = {"browser": browser, "base": servers.app_url, "out": str(out), "username": "j.alvarez", "password": passwords["DEMO_PASSWORD_J_ALVAREZ"],
+                "widths": {"phone": WEB_PHONE, "desktop": WEB_DESKTOP}}
+        run = subprocess.run([find_node(), str(ROOT / "scripts" / "dictation_screenshots.mjs")], input=json.dumps(plan), text=True,
+                             encoding="utf-8", capture_output=True, check=False, timeout=300)
+        print(run.stdout, end="")
+        if run.returncode != 0:
+            sys.exit(f"The dictation screenshots stopped: {run.stderr.strip()[-2000:]}\nServer logs: {servers.logs}")
 
 
 def set_back(db: Path, draft_id: str) -> None:

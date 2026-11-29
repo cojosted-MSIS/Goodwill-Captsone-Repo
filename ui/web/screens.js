@@ -27,6 +27,8 @@ const ICONS = {
   device: '<rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7.5 12.5h1"/>',
   chevron: '<path d="M4 6l4 4 4-4"/>',
   wifiOff: '<path d="M1.5 1.5l13 13M3 7a8 8 0 0 1 3-1.8M13 7a8 8 0 0 0-4.5-2.2M5.2 9.5a4.5 4.5 0 0 1 2.3-1.1M8 12.5v.01"/>',
+  mic: '<rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2M5.5 14.5h5"/>',
+  stop: '<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>',
 };
 
 export function icon(name) {
@@ -227,7 +229,32 @@ export function home({ user, drafts = [], held = [], messages = [], device = nul
 
 // Writing a note
 
-export function noteForm({ kind = "new", error = null, text = "", title = "", online = true, notice = null, blocked = null } = {}) {
+// Dictation (add-dictation): the microphone panel above the note box. Its states: checking, ready,
+// recording (with a timer and a stop button), transcribing, done, failed, denied, offline, unavailable.
+// The words go into the note box for the worker to edit; nothing is sent until Draft my note.
+export const DICTATION_OFFLINE = "Dictation needs a connection. You can type your note now.";
+export const DICTATION_CHECK = "Dictation can mishear names, dates, and numbers. Check them in your note, and again on the draft.";
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+export function dictationPanel({ state = "checking", seconds = 0, max = 120, message = null } = {}) {
+  const mic = (label, attrs = "") => `<button type="button" class="btn plain mic" id="dictate" data-dictate="start"${attrs}>${icon("mic")}${esc(label)}</button>`;
+  const line = (text, kind = "small") => `<p class="${kind}" id="dictation-status" role="status" aria-live="polite">${esc(text)}</p>`;
+  const body = {
+    checking: mic("Dictate your note", " disabled") + line("Checking whether dictation is available."),
+    ready: mic("Dictate your note") + line(`Speak your note, up to ${clock(max)} minutes. The words go into the box below for you to check and edit. Nothing is sent until you press Draft my note.`),
+    recording: `<button type="button" class="btn primary mic recording" id="dictate" data-dictate="stop">${icon("stop")}Stop recording</button>`
+      + line(`Recording ${clock(seconds)} of ${clock(max)}. Press Stop recording when you are done.`, "lead"),
+    transcribing: mic("Turning your words into text", ' disabled aria-busy="true"') + line("Turning your words into text. This can take a few seconds."),
+    done: mic("Dictate more") + line(`Done. Your words were added to the note below. ${DICTATION_CHECK}`),
+    failed: mic("Try dictating again") + `<div class="banner error" role="alert"><p>${esc(message || "The recording could not be turned into text. Please try again, or type your note.")}</p></div>`,
+    denied: mic("Try dictating again") + `<div class="banner warn" role="alert"><p>The microphone is blocked for this site. To dictate, allow the microphone in your browser's site settings (the icon next to the address), then press Try dictating again. You can type your note now.</p></div>`,
+    offline: mic("Dictate your note", " disabled") + line(DICTATION_OFFLINE),
+    unavailable: line(message || "Dictation is not available here. You can type your note."),
+  }[state];
+  return `<div class="dictation" id="dictation" data-state="${esc(state)}">${body}</div>`;
+}
+
+export function noteForm({ kind = "new", error = null, text = "", title = "", online = true, notice = null, blocked = null, dictation = null } = {}) {
   const update = kind === "update";
   const help = update
     ? "Write what happened on this visit. Give the client's HMIS client ID, or their first and last name with the full date of birth."
@@ -244,6 +271,7 @@ export function noteForm({ kind = "new", error = null, text = "", title = "", on
       <p class="small" id="title-help">Only you see it, for example "Kim, NW quadrant".</p>
       <label for="note-text">Your note</label>
       <p class="small" id="note-help">${esc(help)}</p>
+      ${blocked ? "" : dictationPanel(dictation || { state: online ? "checking" : "offline" })}
       <textarea id="note-text" name="text" rows="10" required autocomplete="off" spellcheck="false" aria-describedby="note-help ssn-warning">${esc(text)}</textarea>
       <button type="submit" class="btn primary"${blocked ? " disabled" : ""}>${online ? "Draft my note" : "Save on this device"}</button>
     </form>

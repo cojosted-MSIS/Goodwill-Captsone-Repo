@@ -17,6 +17,7 @@ A web application for Horizon House street outreach workers, with offline captur
 - Nothing is entered without an explicit Confirm (the button, or a CONFIRM reply in the email channel) from the note's author on the current draft version. Confirm is disabled offline and never queued.
 - Nothing about a client is stored on a device except the worker's own queued notes, sealed so the device cannot read them. The service worker caches only the static app shell, never an `/api` answer. Refused SSN text is never written anywhere.
 - The model never writes SQL, and nothing writes to HMIS except Confirm.
+- Dictation (`openspec/changes/add-dictation/`) only fills the note box: nothing is drafted or sent until Draft my note. Audio is processed in memory and never stored, logged, audited, cached, or put on the device; the transcript gets the same SSN masking and refusal as typed text.
 - Never infer or make up values. Missing values stay blank and flagged.
 - Never commit, print or log an API key or any secret. `.env` stays git-ignored. Run the secret scan and show the result before any push.
 - The language model never writes SQL and never decides what data a reply contains. It only picks one of the fixed query types and copies parameters, which code validates.

@@ -228,6 +228,7 @@ function syncLine() {
 function setOnline(now) {
   if (state.online === now) return;
   state.online = now;
+  if (!now && dictation.recorder) discardDictation();
   state.offlineChecks = 0;
   armPing();
   syncLine();
@@ -276,6 +277,125 @@ async function ping({ force = false } = {}) {
   } catch {
     setOnline(false);
   }
+}
+
+// Dictation (add-dictation). The clip is recorded with MediaRecorder and kept only in this page's memory,
+// then sent once and dropped: never saved to IndexedDB, never cached (the service worker never touches /api),
+// never logged. The answer is text, put into the note box for the worker to edit. Localhost and HTTPS only.
+const RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+const dictation = { state: "checking", seconds: 0, max: 120, message: null, available: null, recorder: null, stream: null, chunks: [], timer: null };
+
+function drawDictation() {
+  const area = document.getElementById("dictation");
+  if (!area) return;
+  const hadFocus = area.contains(document.activeElement);
+  area.outerHTML = screens.dictationPanel(dictation);
+  if (hadFocus) document.getElementById("dictate")?.focus();
+}
+
+function setDictation(next, extra = {}) {
+  Object.assign(dictation, { state: next, message: null }, extra);
+  drawDictation();
+}
+
+// The panel's starting state for a note screen just shown.
+async function readyDictation() {
+  if (!document.getElementById("dictation") || dictation.recorder) return;
+  if (!state.online) return setDictation("offline");
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !("MediaRecorder" in window)) {
+    return setDictation("unavailable", { message: "Dictation works only on a secure connection (HTTPS) in a browser with a microphone. You can type your note." });
+  }
+  if (dictation.available === null) {
+    try {
+      const status = await api("GET", "/api/v1/dictation");
+      dictation.available = status.available;
+      dictation.max = status.max_seconds;
+    } catch {
+      return setDictation(state.online ? "unavailable" : "offline");
+    }
+  }
+  if (!state.online) return setDictation("offline");
+  if (!dictation.available) return setDictation("unavailable", { message: "Dictation is not set up on this server. You can type your note." });
+  if (!["done", "failed", "denied"].includes(dictation.state)) setDictation("ready");
+  else drawDictation();
+}
+
+function releaseMicrophone() {
+  clearInterval(dictation.timer);
+  dictation.timer = null;
+  if (dictation.stream) for (const track of dictation.stream.getTracks()) track.stop();
+  dictation.stream = null;
+}
+
+// Leaving the screen, going offline, or signing out: stop and throw the clip away.
+function discardDictation() {
+  const recorder = dictation.recorder;
+  dictation.recorder = null;
+  dictation.chunks = [];
+  if (recorder && recorder.state !== "inactive") {
+    recorder.onstop = null;
+    recorder.stop();
+  }
+  releaseMicrophone();
+  dictation.state = "checking";
+}
+
+async function startDictation() {
+  if (!state.online) return setDictation("offline");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) return setDictation("denied");
+    return setDictation("failed", { message: "No microphone was found. Check that one is connected, or type your note." });
+  }
+  const type = RECORDING_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  Object.assign(dictation, { recorder, stream, chunks: [], seconds: 0 });
+  recorder.ondataavailable = (event) => { if (event.data.size) dictation.chunks.push(event.data); };
+  recorder.onstop = () => sendDictation(recorder.mimeType || type || "audio/webm");
+  recorder.start(1000);
+  setDictation("recording");
+  dictation.timer = setInterval(() => {
+    dictation.seconds += 1;
+    if (dictation.seconds >= dictation.max) return stopDictation();
+    const status = document.getElementById("dictation-status");
+    if (status) status.textContent = `Recording ${Math.floor(dictation.seconds / 60)}:${String(dictation.seconds % 60).padStart(2, "0")} of ${Math.floor(dictation.max / 60)}:${String(dictation.max % 60).padStart(2, "0")}. Press Stop recording when you are done.`;
+  }, 1000);
+}
+
+function stopDictation() {
+  const recorder = dictation.recorder;
+  releaseMicrophone();
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+}
+
+async function sendDictation(mimeType) {
+  const clip = new Blob(dictation.chunks, { type: mimeType });
+  dictation.chunks = [];
+  dictation.recorder = null;
+  if (!state.online) return setDictation("offline");
+  setDictation("transcribing");
+  let res;
+  try {
+    await flushSignOut();
+    res = await net("/api/v1/dictation", { method: "POST", credentials: "same-origin", body: clip,
+      headers: { Accept: "application/json", "Content-Type": mimeType.split(";")[0], "X-CSRF-Token": state.csrf || "" } });
+  } catch {
+    return setDictation(state.online ? "failed" : "offline", { message: "The recording could not be sent. Please try again when you have a connection, or type your note." });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    state.user = null;
+    return go("#/sign-in", { kind: "error", text: "Please sign in again." });
+  }
+  if (!res.ok) return setDictation("failed", { message: typeof data.detail === "string" ? data.detail : null });
+  const box = document.getElementById("note-text");
+  if (!box) return setDictation("ready");
+  box.value = box.value.trim() ? `${box.value.trimEnd()} ${data.text}` : data.text;
+  setDictation("done");
+  if (data.masked) main.insertAdjacentHTML("afterbegin", screens.flash({ kind: "error", text: MASKED_NOTICE }));
+  box.focus();
 }
 
 // Demo only: the "Simulate offline" switch. It is added to the page only when the server's demo mode is
@@ -428,7 +548,10 @@ async function showOffline(parts) {
   state.offlineView = true;
   if (state.user.role !== "worker") return show(screens.needsConnection({}));
   if (parts.length === 0) return show(screens.offlineHome({ user: state.user, device: await deviceView() }));
-  if (parts[0] === "new" || parts[0] === "update") return show(await noteScreen(parts[0], false));
+  if (parts[0] === "new" || parts[0] === "update") {
+    show(await noteScreen(parts[0], false));
+    return readyDictation();
+  }
   if (parts[0] === "queries" && !parts[1]) return show(screens.queriesHome({ options: state.options, online: false }));
   if (parts[0] === "queries" && screens.QUERY_KINDS[parts[1]]) return show(screens.queryForm(parts[1], { options: state.options, online: false }));
   if (parts[0] === "clients") return show(screens.clientDetailsOffline());
@@ -520,7 +643,10 @@ async function renderScreen() {
       }
       return show(screens.queryForm(kind, { options: state.options, online: state.online, ...(state.forms.query || {}) }));
     }
-    if (parts[0] === "new" || parts[0] === "update") return show(await noteScreen(parts[0], true));
+    if (parts[0] === "new" || parts[0] === "update") {
+      show(await noteScreen(parts[0], true));
+      return readyDictation();
+    }
     if (parts[0] === "clients" && parts[1]) {
       // Shown once, never stored: not in state, not on the device, and the answer is no-store.
       try {
@@ -643,6 +769,7 @@ async function uploadSaved() {
 // Delete everything this user has on the device at once, then end the server's session, now or at
 // the next connection. The cookie is HttpOnly, so the page cannot end it alone.
 async function signOut() {
+  discardDictation();
   await device.wipeUser(state.user.username);
   state.user = null;
   state.csrf = null;
@@ -694,6 +821,12 @@ main.addEventListener("click", (event) => {
       render();
     }
   });
+});
+
+main.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-dictate]");
+  if (!button || button.disabled) return;
+  if (button.dataset.dictate === "stop") stopDictation(); else startDictation();
 });
 
 main.addEventListener("input", (event) => {
@@ -757,11 +890,13 @@ document.getElementById("sign-out").addEventListener("click", async (event) => {
 
 window.addEventListener("hashchange", () => {
   state.ssnLabel = null;
+  discardDictation();
   if (!state.online) ping();
   render();
 });
 // What is typed never outlives the page.
 window.addEventListener("pagehide", () => {
+  discardDictation();
   for (const id of ["note-title", "note-text"]) {
     const field = document.getElementById(id);
     if (field) field.value = "";

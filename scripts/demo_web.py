@@ -86,6 +86,11 @@ OFFLINE_WAYS = offline_ways()
 ONLINE_WAYS = online_ways()
 
 
+G_SPOKEN = "Visit with Jordan Sample, client ID HMIS-C-000101, SW quadrant. Gave water and a hygiene kit. Talked about the state ID appointment."
+G_TYPED = ("Visit with Jordan Sample, client ID HMIS-C-000101, SW quadrant, around 2pm. Gave water and a hygiene kit. "
+           "Talked about the state ID appointment. About 15 minutes.")
+
+
 def environment() -> Mapping[str, str]:
     """The environment with .env loaded. Values are only checked for being set, never shown."""
     load_env()
@@ -299,6 +304,7 @@ class WebWalkthrough:
         self._scenario_e()
         if not self.skip_offline:
             self._scenario_f()
+        self._scenario_g()
         return self.refs
 
     def _scenario_a(self) -> None:
@@ -443,6 +449,22 @@ class WebWalkthrough:
             "Never an SSN, not even the last four digits. Read only, through fixed views. Workers only.",
             "The audit records the client ID only. Nothing from this screen is kept on the device, and it is not available offline.",
         ], f"/app/#/clients/{client}")
+
+    def _scenario_g(self) -> None:
+        self.say("")
+        self.say("SCENARIO G: dictating a note")
+        status = self._call("GET", "/api/v1/dictation")
+        ready = "Dictation is set up on this server." if status["available"] else (
+            "Dictation is not set up on this server (faster-whisper is not installed), so the button says so: use the typed text below.")
+        self._step("Speak a note instead of typing it", [
+            ready,
+            "In the app, click Add a visit for a client already in HMIS. Press Dictate your note and allow the microphone if asked.",
+            "Say this, then press Stop recording:", "", G_SPOKEN, "",
+            "The words appear in Your note. Check names, dates, and numbers: dictation can mishear them. Nothing is sent until Draft my note.",
+            "If the room is noisy or dictation is not set up, paste this typed text instead:", "", G_TYPED, "",
+            "The audio is never kept: not on the server, not in the audit, not on the device. The audit records seconds and characters only.",
+            "Offline, the button is disabled: Dictation needs a connection. You can type your note now.",
+        ], "/app/#/update")
 
     def _new_ref(self, known: set[str]) -> str | None:
         return next((d["id"] for d in self._call("GET", "/api/v1/drafts") if d["id"] not in known), None)

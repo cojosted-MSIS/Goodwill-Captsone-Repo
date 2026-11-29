@@ -359,6 +359,32 @@ class ClientDetailsSettings(_Strict):
     recent_limit: int = Field(ge=1, le=25)  # the most recent case notes and services shown
 
 
+class DictationLocalSettings(_Strict):
+    model_size: Literal["base", "small"]
+    compute_type: Literal["int8", "float32"]
+    download_root: str | None = None
+    language: str | None = None
+
+
+class DictationHostedSettings(_Strict):
+    base_url: str | None = None  # off unless base_url, model, and the key are all set [TBC with Goodwill]
+    model: str | None = None
+    api_key_env: str = Field(min_length=1)
+    timeout_seconds: float = Field(gt=0)
+
+
+class DictationSettings(_Strict):
+    """Speech to text for notes (add-dictation)."""
+
+    provider: Literal["local", "hosted", "off"]
+    max_seconds: int = Field(ge=5, le=600)
+    max_bytes: int = Field(ge=10_000, le=50_000_000)
+    clips_per_window: PositiveInt
+    window_minutes: PositiveInt
+    local: DictationLocalSettings
+    hosted: DictationHostedSettings
+
+
 class DemoSettings(_Strict):
     # The parser-run, mapped-draft, and staged-record views show draft contents. Demo only
     # [TBC with Goodwill: who needs them].
@@ -375,6 +401,7 @@ class Settings(_Strict):
     hmis_timeout_seconds: float = Field(gt=0)
     hmis_queries: HmisQueriesSettings
     client_details: ClientDetailsSettings
+    dictation: DictationSettings
     updates: UpdatesSettings
     verification: VerificationSettings
     retention: RetentionSettings

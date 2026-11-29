@@ -59,6 +59,26 @@ hmis_queries:
 client_details:
   recent_limit: 10                   # the most recent case notes and services shown, newest first
 
+# Dictation (add-dictation): speech to text into the note box. The worker edits the text and presses Draft
+# my note; nothing is drafted or sent before that. Audio is handled in memory only: never stored, logged,
+# audited, or cached. Transcription can mishear names, dates, and numbers; the review screen is the safeguard.
+dictation:
+  provider: local          # local (faster-whisper on this server, the default), hosted, or off
+  max_seconds: 120         # the longest clip accepted
+  max_bytes: 5242880       # 5 MB, the largest clip accepted
+  clips_per_window: 30     # per worker, in memory
+  window_minutes: 10
+  local:
+    model_size: base       # base (about 148 MB) or small (about 486 MB). Optional package: pip install -e .[dictation]
+    compute_type: int8     # CPU friendly
+    download_root: null    # null: the Hugging Face cache (%USERPROFILE%\.cache\huggingface\hub)
+    language: en
+  hosted:                  # off unless all three are set [TBC with Goodwill: may audio leave the server?]
+    base_url: null         # an OpenAI-compatible service, for example https://.../v1
+    model: null
+    api_key_env: DICTATION_API_KEY   # the key comes only from the environment, never this file
+    timeout_seconds: 60
+
 # Same name and date of birth verification (add-existing-client-updates).
 verification:
   # DIFFERENT PERSON when the last four SSN digits match needs a reason at least this long, and

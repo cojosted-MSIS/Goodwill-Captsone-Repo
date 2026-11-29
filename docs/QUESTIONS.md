@@ -61,6 +61,9 @@ Ordered by how much of a production system depends on the answer.
 | GW-16 | Where does AI parsing run, and what does Goodwill's written AI policy allow? | Note text goes to the model. | A rule-based stub by default; REALLMS for synthetic text only. |
 | GW-17 | Do signature documents belong in this product, and if so which first? Do workers have managed devices? | It decides whether a capture screen is ever built. | Out of scope; see `docs/FUTURE.md`. |
 | GW-19 | May a worker open Client details after a lookup (full name, date of birth, current enrollment, quadrant, last contact, open items, and the 10 most recent case notes and services with their text)? It relaxes the minimal-replies rule for one explicit, audited action. (With Horizon House.) | Case note text is sensitive, and every other answer is minimal on purpose. | Allowed for workers only, read-only, never an SSN, audited with the client ID only, never kept on the device, and unavailable offline. |
+| GW-20 | Where may dictation audio be processed: only on Goodwill's server, or also by a hosted speech service? Is a hosted provider allowed at all, and under what agreement? (With Goodwill IT.) | Audio of a worker describing a neighbor is as sensitive as the note. | Processed in memory on the app server (`dictation.provider: local`); the hosted option is off unless configured; nothing is stored. |
+| GW-21 | Is dictation accurate enough on names, dates, and numbers for outreach notes, and should any field be dictation-free? (With Horizon House.) | Transcription can mishear names, dates, and numbers. | The review screen remains the safeguard; the app tells the worker to check names, dates, and numbers. |
+| GW-22 | Does dictating near a neighbor need their consent, or a notice? (With Horizon House.) | A neighbor may be recorded in the background. | No audio is kept; the question is open. Workers are expected to dictate after the conversation. |
 | GW-18 | Superseded draft: the reminder window, who is flagged, after how many days an unapproved draft is deleted, and the retention rule for the Goodwill mailbox. | Kept from the earlier draft so nothing is lost. Mostly replaced by GW-13 and GW-14. | 48-hour queue; 7-day deletion. |
 
 ## Goodwill IT
@@ -97,7 +100,7 @@ Ordered by how much of a production system depends on the answer.
 
 <!-- BEGIN GENERATED: where each [TBC] appears -->
 
-## Appendix: where each [TBC] appears (246 in all)
+## Appendix: where each [TBC] appears (255 in all)
 
 Generated. Each line is a question, then each file that mentions it, with how many times.
 
@@ -135,6 +138,7 @@ Generated. Each line is a question, then each file that mentions it, with how ma
 - **GW-15:** `config/settings.yaml` (1), `openspec/changes/archive/2026-11-10-add-hmis-readonly-queries/specs/hmis-readonly-queries/spec.md` (1), `openspec/specs/hmis-readonly-queries/spec.md` (1)
 - **GW-18:** `docs/reference/previous-draft/OpenSpec_READ_ME_Draft_2.md` (4), `docs/reference/previous-draft/add-outreach-email-intake/specs/outreach-email-pipeline/spec.md` (4)
 - **GW-19:** `CLAUDE.md` (1), `app/client_details.py` (1), `app/config_loader.py` (1), `config/settings.yaml` (1), `docs/HANDOFF.md` (1), `openspec/changes/add-client-details/design.md` (1), `openspec/changes/add-client-details/proposal.md` (1), `openspec/changes/add-client-details/specs/hmis-readonly-queries/spec.md` (1), `openspec/changes/add-client-details/tasks.md` (1)
+- **GW-20:** `.env.example` (1), `app/config_loader.py` (1), `app/dictation.py` (2), `config/settings.yaml` (1), `docs/FUTURE.md` (1), `docs/HANDOFF.md` (1), `openspec/changes/add-dictation/design.md` (1), `openspec/changes/add-dictation/proposal.md` (1)
 - **HH-1:** `README.md` (1), `app/web_wording.py` (1), `config/fields.yaml` (3), `config/hmis.yaml` (1), `config/mappings.yaml` (1), `docs/PROMPTS.md` (1), `openspec/changes/archive/2026-11-10-add-existing-client-updates/design.md` (4), `openspec/changes/archive/2026-11-10-add-existing-client-updates/proposal.md` (1), `openspec/changes/archive/2026-11-10-add-existing-client-updates/specs/existing-client-updates/spec.md` (2), `openspec/specs/existing-client-updates/spec.md` (2)
 - **HH-1/CHIP-8/CHIP-6/GW-12:** `openspec/changes/archive/2026-11-10-add-existing-client-updates/tasks.md` (1)
 - **HH-2:** `app/queries.py` (2), `openspec/changes/archive/2026-11-10-add-no-contact-query/design.md` (3), `openspec/changes/archive/2026-11-10-add-no-contact-query/proposal.md` (1), `openspec/changes/archive/2026-11-10-add-no-contact-query/specs/hmis-readonly-queries/spec.md` (1), `openspec/specs/hmis-readonly-queries/spec.md` (1)

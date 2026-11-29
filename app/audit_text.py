@@ -118,6 +118,7 @@ DESCRIPTIONS: dict[str, str | Callable[[Event], str]] = {
     "deleted_after_retention": lambda e: f"{DELETION_NAMES.get(str(e.get('deletion_type')), 'Record')} deleted under the retention rule.",
     "query": _query,
     "query_refused": _refused,
+    "dictation": lambda e: f"Dictated a note: {e.get('seconds') if e.get('seconds') is not None else 'unknown'} seconds, {e.get('characters', 0)} characters of text. The audio and the text are never recorded.",
     "client_details": lambda e: f"Opened client details for {e.get('client_id')}. Only the client ID is recorded, never what was shown.",
 }
 

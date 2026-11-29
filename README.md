@@ -100,6 +100,7 @@ It needs a sealing key and the demo passwords in `.env`, and stops and says what
 | E1 to E3 | The four questions: a SW briefing, a lookup and a status check, and the 60-day no-contact watchlist; then the staff query log |
 | E4 | Client details after a lookup: Jordan Sample's enrollment, open items, and the 10 most recent case notes and services. Never an SSN; audited with the client ID only; not kept on the device |
 | F | Offline capture: network off, write a note, "Saved on device", network on, it uploads and appears as In review, then review and Confirm |
+| G | Dictation: press Dictate your note, speak, stop, check the words in the box, then Draft my note. Typed text to paste is in the script if the room is noisy or the model is not installed |
 
 At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the server's drafts and audit, and the device: its saved notes, notices, cached public key and rules, and profile; the app's own files stay), **S** skips the optional step (the duplicate after A, or all of F), **K** stops or starts the app server, and **Ctrl+C** stops everything.
 
@@ -110,6 +111,8 @@ At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the serv
 3. **Simulate offline (Demo only)**, a switch under the status line that exists only when the demo mode is on (never in a real setup). It makes every request from the page fail, so the app behaves as offline. It simulates the connection and tests nothing about the network: ways 1 and 2 are the real tests.
 
 Turning off Wi-Fi does nothing: the app runs on the laptop itself. With `--auto`, `--offline-method server|devtools|simulate` picks the way.
+
+**Dictation (Scenario G, optional).** The microphone button turns speech into text in the note box; nothing is sent until Draft my note. It runs on this server with faster-whisper, which is not installed by default: `pip install -e .[dictation]` (about 91 MB), and the `base` speech model (about 148 MB) downloads on first use into the Hugging Face cache. Without it, the button says dictation is not set up, and the script gives typed text to paste. Transcription can mishear names, dates, and numbers, so the review screen remains the safeguard.
 
 Screenshots of every screen are in [docs/screenshots/](docs/screenshots/) ([the list](docs/screenshots/INDEX.md)). To regenerate all of them (ports 8765 and 8000 must be free; needs Chrome or Edge and Node.js):
 

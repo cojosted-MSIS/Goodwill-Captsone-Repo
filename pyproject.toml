@@ -16,6 +16,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+# Dictation on this server (add-dictation). Optional: without it, dictation says it is not set up.
+# Licenses in docs/DEPENDENCIES.md.
+dictation = ["faster-whisper==1.2.1"]
 
 [build-system]
 requires = ["setuptools>=68"]

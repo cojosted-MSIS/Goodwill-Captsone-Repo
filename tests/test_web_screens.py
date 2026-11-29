@@ -150,6 +150,10 @@ def every_screen(web, tmp_path):
     s["client_details_casey"] = ("clientDetails", [w2.get("/api/v1/clients/HMIS-C-000102/details").json()])
     s["client_details_not_found"] = ("clientDetailsNotFound", [])
     s["client_details_offline"] = ("clientDetailsOffline", [])
+    for state, extra in (("checking", {}), ("ready", {}), ("recording", {"seconds": 12}), ("transcribing", {}), ("done", {}),
+                         ("failed", {"message": "That recording is too long."}), ("denied", {}), ("offline", {}), ("unavailable", {})):
+        s[f"dictation_{state}"] = ("dictationPanel", [{"state": state, "max": 120, **extra}])
+    s["new_note_offline"] = ("noteForm", [{"kind": "new", "online": False}])
     s["demo_switch_off"] = ("demoSwitch", [False])
     s["demo_switch_on"] = ("demoSwitch", [True])
     return render(tmp_path, s)
@@ -359,3 +363,22 @@ def test_client_details_say_plainly_they_need_a_connection(every_screen):
 
 def test_a_hidden_client_and_no_client_read_the_same_on_screen(every_screen):
     assert "No client was found with this client ID." in text_of(every_screen["client_details_not_found"])
+
+
+def test_the_microphone_states_read_plainly(every_screen):
+    said = {state: " ".join(text_of(every_screen[f"dictation_{state}"]).split()) for state in
+            ("ready", "recording", "transcribing", "done", "failed", "denied", "offline", "unavailable")}
+    assert "Dictate your note" in said["ready"] and "Nothing is sent until you press Draft my note" in said["ready"]
+    assert "Stop recording" in said["recording"] and "Recording 0:12 of 2:00" in said["recording"]
+    assert "Turning your words into text" in said["transcribing"]
+    assert "mishear names, dates, and numbers" in said["done"]
+    assert "too long" in said["failed"] and "Try dictating again" in said["failed"]
+    assert "microphone is blocked" in said["denied"] and "site settings" in said["denied"]
+    assert "Dictation needs a connection. You can type your note now." in said["offline"]
+    assert "disabled" in every_screen["dictation_offline"]
+    assert "type your note" in said["unavailable"]
+
+
+def test_the_note_form_has_the_microphone_and_it_is_off_offline(every_screen):
+    assert 'id="dictate"' in every_screen["new_note"] and 'id="dictation"' in every_screen["update_note"]
+    assert "Dictation needs a connection" in text_of(every_screen["new_note_offline"])
