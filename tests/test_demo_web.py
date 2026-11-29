@@ -470,3 +470,9 @@ def test_g_gives_the_words_to_say_and_typed_fallback_text(demo_app):
     _, _, text, shown, _, _ = walk(demo_app)
     assert "SCENARIO G" in text and demo_web.G_SPOKEN in text and demo_web.G_TYPED in text and "/app/#/update" in shown
     assert "can mishear" in text and "never kept" in text
+
+
+def test_g_names_the_microphone_prompt_for_each_browser(demo_app):
+    _, _, text, _, _, _ = walk(demo_app)
+    assert "Use your microphones" in text and "Allow while visiting the site" in text and "Edge" in text and "set Microphone to Allow" in text
+    assert "made-up neighbor" in text

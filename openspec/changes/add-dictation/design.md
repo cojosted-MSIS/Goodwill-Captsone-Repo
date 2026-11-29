@@ -21,8 +21,11 @@ Workers only (`writes_as_worker`: session plus CSRF token; supervisors and staff
 
 ## Providers
 - `local` (default): faster-whisper with `dictation.local.model_size` (`base`, about 148 MB, or `small`, about 486 MB), int8 on the CPU, English. The model downloads once, on first use, into the Hugging Face cache (`%USERPROFILE%\.cache\huggingface\hub`) unless `download_root` is set. Without the package, dictation is unavailable and the app says so.
-- `hosted`: an OpenAI-compatible `/audio/transcriptions` endpoint. Off unless `base_url`, `model`, and the key (`DICTATION_API_KEY`, from the environment only) are all set. Whether audio may leave the server is [TBC with Goodwill]. REALLMS lists two speech models (`whisper` and `Qwen3-ASR-1.7B`); it is not used unless the project owner decides so.
+- `hosted`: an OpenAI-compatible `/audio/transcriptions` endpoint. Off unless `base_url`, `model`, and the key (`DICTATION_API_KEY`, from the environment only) are all set. Whether audio may leave the server is [TBC with Goodwill].
 - `off`: no dictation.
+
+## The production provider
+The production speech-to-text provider is chosen by Goodwill and DeveloperTown with Goodwill IT (GW-20): for example a self-hosted model on Goodwill's own servers, or a vendor under an agreement that covers client data. If a hosted service is used, the audio of a worker describing a neighbor leaves Goodwill's control. The `dictation.provider` setting and the provider adapter (`app/dictation.py`, one small class per provider behind the same interface) make the swap a configuration change rather than a rewrite: an OpenAI-compatible service needs only `dictation.hosted` and its key; any other API needs one new adapter class, and nothing else changes.
 
 ## Accuracy
 Transcription can mishear names, dates, and numbers, so the review screen remains the safeguard. Names are the weakest point; dates and numbers can come out in words or with the wrong digits. Nothing a worker dictates reaches HMIS without the draft review and Confirm.

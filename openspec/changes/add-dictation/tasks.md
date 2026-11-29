@@ -12,7 +12,8 @@
 - [x] 2.2 `GET` and `POST /api/v1/dictation`
 - [x] 2.3 The microphone panel and recorder in the web app
 - [x] 2.4 faster-whisper as an optional dependency, with licenses in `docs/DEPENDENCIES.md`
-- [ ] 2.5 Install faster-whisper and download the model: waiting for the project owner's OK (about 91 MB of packages and 148 MB for `base`)
+- [x] 2.5 Install faster-whisper and download the `base` model (approved Nov 29, 2026); pin PyAV 18.0.0, which faster-whisper 1.2.1 needs
+- [x] 2.6 A real-browser test: Chrome's fake microphone fed from a synthetic WAV, record, stop, transcribe, the words in the note box, nothing stored; and the SSN refusal
 
 ## 3. Demo and docs
 - [x] 3.1 Scenario G with typed fallback text, and screenshots of the microphone states

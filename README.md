@@ -45,7 +45,7 @@ In VS Code, choose the `.venv` interpreter (Ctrl+Shift+P, "Python: Select Interp
 
 ### REALLMS key (only for the LLM parser)
 
-The default parser is the rule-based stub, which needs no key. To use REALLMS (the IU-hosted LLM service), read [docs/reference/reallms/REALLMS_GUIDE.md](docs/reference/reallms/REALLMS_GUIDE.md) first. Each teammate needs their own key from the RT Projects allocation page (keys from the REALLMS Chat site do not work). Then:
+The default parser is the rule-based stub, which needs no key. REALLMS is an IU service available only to IU students, used here for demos with synthetic notes; Goodwill cannot use it, and the production LLM provider is chosen with Goodwill IT and reviewed for privacy before real client data (GW-16 in `docs/QUESTIONS.md`). To use REALLMS (the IU-hosted LLM service) for the demo, read [docs/reference/reallms/REALLMS_GUIDE.md](docs/reference/reallms/REALLMS_GUIDE.md) first. Each teammate needs their own key from the RT Projects allocation page (keys from the REALLMS Chat site do not work). Then:
 
 ```bash
 cp .env.example .env      # Windows: copy .env.example .env

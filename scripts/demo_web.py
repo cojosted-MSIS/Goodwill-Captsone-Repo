@@ -86,9 +86,16 @@ OFFLINE_WAYS = offline_ways()
 ONLINE_WAYS = online_ways()
 
 
-G_SPOKEN = "Visit with Jordan Sample, client ID HMIS-C-000101, SW quadrant. Gave water and a hygiene kit. Talked about the state ID appointment."
-G_TYPED = ("Visit with Jordan Sample, client ID HMIS-C-000101, SW quadrant, around 2pm. Gave water and a hygiene kit. "
-           "Talked about the state ID appointment. About 15 minutes.")
+G_SPOKEN = "Visit with Jordan Sample in the southwest quadrant. Gave water and a hygiene kit."
+G_TYPED = "Visit with Jordan Sample, client ID HMIS-C-000101, SW quadrant, around 2pm. Gave water and a hygiene kit. About 15 minutes."
+MICROPHONE_PROMPT = [
+    "The browser asks for the microphone the first time:",
+    "  - Chrome: a box under the address bar says \"127.0.0.1:8000 wants to: Use your microphones\". Choose Allow while visiting the site",
+    "    (or Allow this time).",
+    "  - Edge: a box under the address bar says \"127.0.0.1:8000 wants to: Use your microphone\". Choose Allow.",
+    "  If you chose Never allow or Block before, the app says the microphone is blocked: click the icon at the left of the address,",
+    "  set Microphone to Allow, and reload the page.",
+]
 
 
 def environment() -> Mapping[str, str]:
@@ -458,10 +465,12 @@ class WebWalkthrough:
             "Dictation is not set up on this server (faster-whisper is not installed), so the button says so: use the typed text below.")
         self._step("Speak a note instead of typing it", [
             ready,
-            "In the app, click Add a visit for a client already in HMIS. Press Dictate your note and allow the microphone if asked.",
-            "Say this, then press Stop recording:", "", G_SPOKEN, "",
-            "The words appear in Your note. Check names, dates, and numbers: dictation can mishear them. Nothing is sent until Draft my note.",
-            "If the room is noisy or dictation is not set up, paste this typed text instead:", "", G_TYPED, "",
+            "In the app, click Add a visit for a client already in HMIS, then press Dictate your note.",
+            *MICROPHONE_PROMPT,
+            "Then say this, clearly and at a normal pace (Jordan Sample is a made-up neighbor in the demo data):", "", G_SPOKEN, "",
+            "Press Stop recording. The words appear in Your note in a second or two. Check the name and any number:",
+            "dictation can mishear them (in testing it wrote \"Gave water\" as \"Gabe Water\"). Nothing is sent until Draft my note.",
+            "If the room is noisy, the microphone will not work, or dictation is not set up, paste this typed text instead:", "", G_TYPED, "",
             "The audio is never kept: not on the server, not in the audit, not on the device. The audit records seconds and characters only.",
             "Offline, the button is disabled: Dictation needs a connection. You can type your note now.",
         ], "/app/#/update")
