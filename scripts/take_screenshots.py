@@ -119,6 +119,7 @@ def run(args: argparse.Namespace) -> None:
         run_web(args, out / "web", browser, passwords)
     if args.only in ("all", "web", "sync"):
         run_sync(args, out / "web", browser, passwords)
+        run_demo_switch(args, out / "web", browser, passwords)
     write_index(out)
 
 
@@ -284,6 +285,20 @@ def run_sync(args: argparse.Namespace, out: Path, browser: str, passwords: dict[
         print(run.stdout, end="")
         if run.returncode != 0:
             sys.exit(f"The sync screenshots stopped: {run.stderr.strip()[-2000:]}\nServer logs: {servers.logs}")
+
+
+def run_demo_switch(args: argparse.Namespace, out: Path, browser: str, passwords: dict[str, str]) -> None:
+    """The demo-only Simulate offline switch, on servers with the demo mode on (the only place it exists)."""
+    out.mkdir(parents=True, exist_ok=True)
+    db = Path(tempfile.mkdtemp(prefix="demo-switch-db-")) / "intake.db"
+    with fresh_servers(args.port, email_channel=False, db=str(db), demo_reset=True) as servers:
+        plan = {"browser": browser, "base": servers.app_url, "out": str(out), "username": "j.alvarez", "password": passwords["DEMO_PASSWORD_J_ALVAREZ"],
+                "widths": {"phone": WEB_PHONE, "desktop": WEB_DESKTOP}}
+        run = subprocess.run([find_node(), str(ROOT / "scripts" / "demo_switch_screenshots.mjs")], input=json.dumps(plan), text=True,
+                             encoding="utf-8", capture_output=True, check=False, timeout=300)
+        print(run.stdout, end="")
+        if run.returncode != 0:
+            sys.exit(f"The demo switch screenshots stopped: {run.stderr.strip()[-2000:]}\nServer logs: {servers.logs}")
 
 
 def set_back(db: Path, draft_id: str) -> None:

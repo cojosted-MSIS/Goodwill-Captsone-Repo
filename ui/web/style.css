@@ -74,6 +74,9 @@ ul, ol { margin: 6px 0; padding-left: 22px; }
 .app-name { font-weight: 800; font-size: 18px; margin: 0; }
 .top-row .btn { margin: 0 0 0 auto; }
 .who { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.demo-switch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.demo-switch .btn { margin: 0; }
+.demo-switch [aria-checked="true"] { border-color: var(--amber-ink); background: var(--amber-bg); color: var(--amber-ink); }
 .foot { color: var(--muted); font-size: 14px; padding-top: 10px; padding-bottom: 18px; }
 .back { margin: 6px 0 0; }
 .back a { display: inline-flex; align-items: center; min-height: 48px; }

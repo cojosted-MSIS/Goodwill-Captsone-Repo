@@ -146,6 +146,8 @@ def every_screen(web, tmp_path):
     s["result_status"] = ("queryResult", ["status", q("status", {"status_type": "id_document", "first_name": "Casey",
                                                                  "last_name": "Example", "date_of_birth": "1990-01-23"})])
     s["result_needs_more"] = ("queryResult", ["lookup", q("lookup", {"first_name": "Jordan", "last_name": "Sample"})])
+    s["demo_switch_off"] = ("demoSwitch", [False])
+    s["demo_switch_on"] = ("demoSwitch", [True])
     return render(tmp_path, s)
 
 
@@ -322,3 +324,10 @@ def test_the_email_review_keeps_its_section_label(intake):
     ref = intake.receive_text(NOTE).ref
     labels = [s["label"] for s in review_data(intake.draft(ref), intake.config)["sections"]]
     assert any(label.startswith("Encounter (the quadrant is entered on the Coordinated Entry contact [TBC with CHIP") for label in labels)
+
+
+def test_the_demo_switch_is_labeled_demo_only_and_says_its_state(every_screen):
+    for name, word, checked in (("demo_switch_off", "Off", "false"), ("demo_switch_on", "On", "true")):
+        page = every_screen[name]
+        assert "Demo only" in text_of(page) and f"Simulate offline: {word}" in buttons(page)
+        assert 'role="switch"' in page and f'aria-checked="{checked}"' in page

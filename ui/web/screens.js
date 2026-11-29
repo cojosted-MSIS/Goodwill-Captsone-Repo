@@ -61,6 +61,14 @@ export function syncPill(state) {
   return { className: `chip ${color} sync`, html: `${icon(iconName)}${word}` };
 }
 
+// Demo only: a switch that makes the page behave as offline for presenting. app.js adds it only when the
+// server's demo mode is on. It simulates the connection; stopping the server or DevTools are the real tests.
+export function demoSwitch(on) {
+  return `<div class="demo-switch" id="demo-switch"><span class="chip amber">${icon("alert")}Demo only</span>`
+    + `<button type="button" class="btn plain fit" id="simulate-offline" role="switch" aria-checked="${on ? "true" : "false"}">`
+    + `Simulate offline: ${on ? "On" : "Off"}</button></div>`;
+}
+
 function page(title, body, { back = "#/", backLabel = "Back to my notes" } = {}) {
   const nav = back ? `<p class="back"><a href="${esc(back)}">${esc(backLabel)}</a></p>` : "";
   return `${nav}<h1 tabindex="-1">${esc(title)}</h1>${body}`;

@@ -25,7 +25,16 @@ const SIGN_OUT_UNFINISHED = "This device is finishing the last sign-out. Please 
 const main = document.getElementById("main");
 const state = { user: null, csrf: null, flash: null, forms: {}, options: null, result: null, online: navigator.onLine,
   offlineView: false, rendering: false, queue: { uploading: 0, needsAttention: 0 }, checkUpdate: () => {},
-  setup: null, ssnLabel: null, finishing: false, current: null, pingTimer: null, offlineChecks: 0 };
+  setup: null, ssnLabel: null, finishing: false, current: null, pingTimer: null, offlineChecks: 0, demo: false, simulated: false };
+
+// Every request goes through here. Demo only: with "Simulate offline" on, every request fails as it
+// would with no connection, so the app behaves exactly as offline. The switch exists only when the
+// server says its demo mode is on; it simulates the connection and proves nothing about the network.
+const realFetch = window.fetch.bind(window);
+function net(url, options) {
+  if (state.simulated) return Promise.reject(new TypeError("Simulated offline (demo only)"));
+  return realFetch(url, options);
+}
 
 // Replaced by the server's values with the setup; used to expire notes when no one is signed in.
 const limits = { offline_write_hours: 12, queue_expiry_hours: 72, queue_warning_hours: 60 };
@@ -55,7 +64,7 @@ const sync = createSync({
 const flushSignOut = signOutGate({
   isPending: async () => Boolean(await device.getMeta("pending_sign_out")),
   clear: () => device.deleteMeta("pending_sign_out"),
-  post: () => fetch("/api/v1/auth/sign-out-device", { method: "POST", credentials: "same-origin" }),
+  post: () => net("/api/v1/auth/sign-out-device", { method: "POST", credentials: "same-origin" }),
 });
 
 const OUTCOMES = {
@@ -96,7 +105,7 @@ async function api(method, path, body) {
   }
   let res;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
+    res = await net(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
   } catch {
     setOnline(false);
     throw Object.assign(new Error("There is no connection. Nothing was sent, and nothing was saved."), { network: true });
@@ -119,7 +128,7 @@ async function api(method, path, body) {
 
 // The session the browser really has now: another tab may have replaced it. A fresh CSRF token comes with it.
 async function freshSession(owner) {
-  const res = await fetch("/api/v1/session", { credentials: "same-origin", headers: { Accept: "application/json" } });
+  const res = await net("/api/v1/session", { credentials: "same-origin", headers: { Accept: "application/json" } });
   if (!res.ok) return false;
   const me = await res.json();
   if (me.username !== owner) return false;
@@ -130,7 +139,7 @@ async function freshSession(owner) {
 // Send a sealed note, always with the key it was saved under. A status of 0 means the server could
 // not be reached, and the connection check then decides whether the device is really offline.
 async function sendSealed(row) {
-  const post = () => fetch("/api/v1/notes/sealed", { method: "POST", credentials: "same-origin",
+  const post = () => net("/api/v1/notes/sealed", { method: "POST", credentials: "same-origin",
     headers: { Accept: "application/json", "Content-Type": "application/json", "X-CSRF-Token": state.csrf, "Idempotency-Key": row.idempotency_key },
     body: JSON.stringify({ kind: row.kind, saved_at: row.saved_at, envelope: row.envelope }) });
   try {
@@ -259,13 +268,31 @@ async function checkDemoReset(epoch) {
 async function ping({ force = false } = {}) {
   if (!state.online && !force && !pings.allow()) return;  // a few a minute at most while offline
   try {
-    const res = await fetch("/api/v1/ping", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(5000) });
+    const res = await net("/api/v1/ping", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(5000) });
     setOnline(res.ok);
+    if (res.ok) showDemoSwitch(Boolean(res.headers.get("X-Demo-Epoch")));
     if (res.ok) await checkDemoReset(res.headers.get("X-Demo-Epoch"));
     if (res.ok && state.finishing && !state.rendering) render();
   } catch {
     setOnline(false);
   }
+}
+
+// Demo only: the "Simulate offline" switch. It is added to the page only when the server's demo mode is
+// on (the connection check then carries the demo marker), and is never in index.html.
+function showDemoSwitch(demo) {
+  if (!demo || state.demo) return;
+  state.demo = true;
+  document.querySelector(".top-inner").insertAdjacentHTML("beforeend", screens.demoSwitch(state.simulated));
+  document.getElementById("simulate-offline").addEventListener("click", toggleSimulated);
+}
+
+function toggleSimulated() {
+  state.simulated = !state.simulated;
+  document.getElementById("demo-switch").outerHTML = screens.demoSwitch(state.simulated);
+  document.getElementById("simulate-offline").addEventListener("click", toggleSimulated);
+  document.getElementById("simulate-offline").focus();
+  if (state.simulated) setOnline(false); else ping({ force: true });
 }
 
 // A screen left open when the connection goes keeps what is on it, but nothing on it can be sent.
@@ -407,8 +434,11 @@ async function showOffline(parts) {
   return show(screens.needsConnection({}));
 }
 
+// One screen at a time, in order: a screen asked for while another is still loading waits for it, so an
+// older screen can never replace a newer one (for example when the connection changes during a move).
 function render() {
-  state.current = renderGuarded();
+  const previous = state.current;
+  state.current = Promise.resolve(previous).catch(() => {}).then(renderGuarded);
   return state.current;
 }
 

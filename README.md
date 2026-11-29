@@ -102,7 +102,13 @@ It needs a sealing key and the demo passwords in `.env`, and stops and says what
 
 At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the server's drafts and audit, and the device: its saved notes, notices, cached public key and rules, and profile; the app's own files stay), **S** skips the optional step (the duplicate after A, or all of F), **K** stops or starts the app server, and **Ctrl+C** stops everything.
 
-**Going offline in Scenario F**, on a Windows laptop: prefer Chrome DevTools (F12, the Network tab, the "No throttling" dropdown, Offline). Chrome tells the app at once, so the status line and the upload react with no wait. Press **K** instead to really stop the app server, when the DevTools panel is in the way or someone wants proof; then click My notes so the app checks at once. Turning off Wi-Fi does nothing: the app runs on the laptop itself.
+**Going offline in Scenario F.** The demo opens its screens in Google Chrome (or Microsoft Edge if Chrome is not installed; pass `--browser` to choose) and says which. Use that window. The script gives three ways, with the exact clicks:
+
+1. **DevTools**, a real test of the browser's network. Click inside the app page first (if the terminal has the focus, F12 goes there; in VS Code it is Go to Definition). Open DevTools with F12 (Fn+F12 on laptops whose top keys are media keys), Ctrl+Shift+I, or the menu: the three dots > More tools > Developer tools. In the Network tab, change No throttling to Offline. Check that the status line at the top says Offline.
+2. **The K key**, the reliable fallback: it really stops the app server. Use it whenever DevTools will not open, the panel is in the way, or someone wants proof; then click My notes so the app checks at once.
+3. **Simulate offline (Demo only)**, a switch under the status line that exists only when the demo mode is on (never in a real setup). It makes every request from the page fail, so the app behaves as offline. It simulates the connection and tests nothing about the network: ways 1 and 2 are the real tests.
+
+Turning off Wi-Fi does nothing: the app runs on the laptop itself. With `--auto`, `--offline-method server|devtools|simulate` picks the way.
 
 Screenshots of every screen are in [docs/screenshots/](docs/screenshots/) ([the list](docs/screenshots/INDEX.md)). To regenerate all of them (ports 8765 and 8000 must be free; needs Chrome or Edge and Node.js):
 

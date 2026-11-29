@@ -35,25 +35,55 @@ F_NOTE = ("Met Noor Example, DOB 3/3/1991, NW quadrant around 10:15am. Searched 
           "Started being homeless this time on 8/15/2025. Male, white, not Hispanic. Has a disabling condition (bad back). Not a veteran. "
           "SSN ends 7302. Enroll in street outreach, CE region 7. Single adult. Gave water and a hygiene kit. Follow up Thursday.")
 
-OFFLINE_WAYS = [
-    "Two ways to go offline. Do one of them:",
-    "  1. Chrome DevTools: click in the Outreach notes tab and press F12 (or Ctrl+Shift+I). In the panel, click the Network tab.",
-    "     In the toolbar under the tabs, click the dropdown that says No throttling, and choose Offline.",
-    "     A warning triangle appears on the Network tab. Keep the panel open until you turn the network back on.",
-    "  2. Press K here, then Enter: the script really stops the app server.",
-    "     Then click My notes in the app, so it checks the connection right away.",
-    "Which to prefer on a Windows laptop: Prefer way 1 for a live audience. Chrome tells the app the moment it changes, so the status",
-    "line turns to Offline and the upload starts with no waiting. Use way 2 if the DevTools panel gets in the way on a small screen or",
-    "someone asks for proof: nothing is left to answer the app. The app only notices on its next check, so click My notes to hurry it.",
-    "Do not use Airplane mode or turn off Wi-Fi: the app runs on this laptop at 127.0.0.1, so the browser would still reach it.",
-]
+CHROME = "Google Chrome"
+EDGE = "Microsoft Edge"
+MENU_PATH = {CHROME: "the three dots at the top right (Customize and control Google Chrome) > More tools > Developer tools",
+             EDGE: "the three dots at the top right (Settings and more) > More tools > Developer tools"}
 
-ONLINE_WAYS = [
-    "Turn the network back on, the same way you turned it off:",
-    "  1. Chrome DevTools: in the Network tab, click the dropdown that now says Offline, and choose No throttling.",
-    "  2. Or press K here, then Enter, to start the app server again. Then click My notes in the app.",
-    "Do not touch the note. It uploads by itself.",
-]
+
+def offline_ways(browser: str = CHROME) -> list[str]:
+    """How to go offline, for the browser the demo opened. Three ways: DevTools, the K key, and the demo-only switch."""
+    menu = MENU_PATH.get(browser, f"{MENU_PATH[CHROME]} (in Edge: {MENU_PATH[EDGE]})")
+    return [
+        f"Use {browser}: the demo opened its screens there. Three ways to go offline. Do one of them:",
+        f"  1. DevTools, a real test of the browser's network. First click inside the Outreach notes page in {browser}:",
+        "     if the terminal or VS Code has the focus, F12 goes there instead (in VS Code it is Go to Definition, so nothing seems to happen).",
+        "     Then open DevTools in any of these ways:",
+        "       - press F12. On many laptops the top keys are media keys: press Fn+F12 instead.",
+        "       - press Ctrl+Shift+I.",
+        f"       - use the menu: {menu}.",
+        *(["     Edge may ask \"Do you want to open DevTools?\" the first time: choose Open DevTools."] if browser != CHROME else []),
+        "     In the DevTools panel, click the Network tab (behind the >> arrows if the panel is narrow).",
+        "     In the toolbar under the tabs, click the dropdown that says No throttling, and choose Offline.",
+        "     Check: a warning triangle appears on the Network tab, and the status line at the top of the app says Offline.",
+        "     Keep the panel open until you turn the network back on. DevTools does not work in VS Code's Simple Browser:",
+        "     if the app is open there, open the same address in Chrome or Edge instead.",
+        "  2. The K key, the reliable fallback: press K here, then Enter. The script really stops the app server.",
+        "     Then click My notes in the app, so it checks the connection right away. Check: the status line says Offline.",
+        "     Use it when DevTools will not open (a locked-down laptop, a key that does nothing), when the panel gets in the way",
+        "     on a small screen, or when someone asks for proof: nothing is left to answer the app.",
+        "  3. Demo only: the Simulate offline switch under the status line at the top of the app (marked Demo only).",
+        "     Press it so it says On. Check: the status line says Offline. It only simulates the connection, for presenting:",
+        "     the app behaves as offline, but the network is not tested. Ways 1 and 2 are the real tests.",
+        "     The switch exists only when the demo mode is on; it is never in a real setup.",
+        "Which to prefer on a Windows laptop: Prefer way 1 for a live audience if DevTools opens for you; Chrome or Edge tells the app",
+        "the moment it changes. Use way 2 whenever way 1 does not work. Use way 3 when the room only needs to see the screens.",
+        "Do not use Airplane mode or turn off Wi-Fi: the app runs on this laptop at 127.0.0.1, so the browser would still reach it.",
+    ]
+
+
+def online_ways(browser: str = CHROME) -> list[str]:
+    return [
+        "Turn the network back on, the same way you turned it off:",
+        f"  1. DevTools in {browser}: in the Network tab, click the dropdown that now says Offline, and choose No throttling.",
+        "  2. Or press K here, then Enter, to start the app server again. Then click My notes in the app.",
+        "  3. Or press the Simulate offline switch again so it says Off.",
+        "Check: the status line says Online, then Uploading. Do not touch the note. It uploads by itself.",
+    ]
+
+
+OFFLINE_WAYS = offline_ways()
+ONLINE_WAYS = online_ways()
 
 
 def environment() -> Mapping[str, str]:
@@ -134,6 +164,8 @@ class HeadlessDevice:
         if self.method == "server":
             self.servers.stop_app()
             self.ask({"cmd": "reload_offline"})
+        elif self.method == "simulate":
+            self.ask({"cmd": "simulate", "offline": True})
         else:
             self.ask({"cmd": "network", "offline": True})
         self.say(f"   The device shows: {self.ask({'cmd': 'pill'})['pill']}")
@@ -146,6 +178,8 @@ class HeadlessDevice:
         if self.method == "server":
             self.servers.start_app()
             self.ask({"cmd": "nudge"})
+        elif self.method == "simulate":
+            self.ask({"cmd": "simulate", "offline": False})
         else:
             self.ask({"cmd": "network", "offline": False})
         self.say(f"   The device shows: {self.ask({'cmd': 'wait_uploaded'})['status']}")
@@ -179,6 +213,7 @@ class WebWalkthrough:
     ensure_server: Callable[[], None] = lambda: None  # start the app server if K left it stopped
     sleep: Callable[[float], None] = time.sleep
     poll_seconds: float = 90
+    browser: str = CHROME  # the browser the demo opens its screens in, named in the script
     refs: dict[str, str] = field(default_factory=dict)
     step: int = 0
     resets: int = 0
@@ -409,7 +444,8 @@ class WebWalkthrough:
                 return ref
             if waited >= self.poll_seconds:
                 self._step("The note has not arrived yet", [
-                    "Check that the network is back on (DevTools: No throttling), and click My notes in the app.",
+                    "Check that the network is back on (DevTools: No throttling; K: the server is started; or the switch says Off),",
+                    "and click My notes in the app.",
                     "Press Enter to look again.",
                 ], None)
                 waited = 0.0
@@ -430,7 +466,7 @@ class WebWalkthrough:
             return
         known = {d["id"] for d in self._call("GET", "/api/v1/drafts")}
 
-        self._step("Turn the network off", OFFLINE_WAYS, None)
+        self._step("Turn the network off", offline_ways(self.browser), None)
         self.device.go_offline()
         self._step("Write a note", [
             "The status line at the top says Offline, and the app says: You can write notes now.",
@@ -442,7 +478,7 @@ class WebWalkthrough:
             "My notes shows \"Note saved\", the time, and the status Saved on device. Never the note's words: this device cannot read them back.",
             "The note is sealed with the server's key, and only the server can open it.",
         ], None)
-        self._step("Turn the network back on", ONLINE_WAYS, None)
+        self._step("Turn the network back on", online_ways(self.browser), None)
         self.device.go_online()
         ref = self.refs["F"] = self._wait_for_upload(known)
         self._step("Watch it upload and appear as In review", [
