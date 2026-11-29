@@ -353,6 +353,12 @@ class ChannelSettings(_Strict):
     email: EmailChannelSettings
 
 
+class ClientDetailsSettings(_Strict):
+    """Client details after a lookup (add-client-details) [TBC with Goodwill and Horizon House]."""
+
+    recent_limit: int = Field(ge=1, le=25)  # the most recent case notes and services shown
+
+
 class DemoSettings(_Strict):
     # The parser-run, mapped-draft, and staged-record views show draft contents. Demo only
     # [TBC with Goodwill: who needs them].
@@ -368,6 +374,7 @@ class Settings(_Strict):
     hmis_base_url: str
     hmis_timeout_seconds: float = Field(gt=0)
     hmis_queries: HmisQueriesSettings
+    client_details: ClientDetailsSettings
     updates: UpdatesSettings
     verification: VerificationSettings
     retention: RetentionSettings
@@ -424,6 +431,7 @@ class SharedSsnRules(_Strict):
     any_full_number: str
     possible_full_number: str  # web notes: an SSN word and seven or more digits in another grouping
     full_number_quality: str
+    digits_in_text: str  # client details: SSN digits in a case note, hidden before it is shown
 
 
 class Notice(_Strict):
@@ -546,7 +554,7 @@ class MappingsConfig(_Strict):
     @model_validator(mode="after")
     def _check(self) -> MappingsConfig:
         patterns = [self.sentence_split, self.shared.ssn.full_number, self.shared.ssn.any_full_number,
-                    self.shared.ssn.possible_full_number]
+                    self.shared.ssn.possible_full_number, self.shared.ssn.digits_in_text]
         patterns += self.shared.hmis_search + self.stub_contact_date + self.shared.not_asked.patterns
         for pattern in self.shared.not_asked.patterns:
             if "(?P<topic>" not in pattern:

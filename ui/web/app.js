@@ -431,6 +431,7 @@ async function showOffline(parts) {
   if (parts[0] === "new" || parts[0] === "update") return show(await noteScreen(parts[0], false));
   if (parts[0] === "queries" && !parts[1]) return show(screens.queriesHome({ options: state.options, online: false }));
   if (parts[0] === "queries" && screens.QUERY_KINDS[parts[1]]) return show(screens.queryForm(parts[1], { options: state.options, online: false }));
+  if (parts[0] === "clients") return show(screens.clientDetailsOffline());
   return show(screens.needsConnection({}));
 }
 
@@ -520,6 +521,15 @@ async function renderScreen() {
       return show(screens.queryForm(kind, { options: state.options, online: state.online, ...(state.forms.query || {}) }));
     }
     if (parts[0] === "new" || parts[0] === "update") return show(await noteScreen(parts[0], true));
+    if (parts[0] === "clients" && parts[1]) {
+      // Shown once, never stored: not in state, not on the device, and the answer is no-store.
+      try {
+        return show(screens.clientDetails(await api("GET", `/api/v1/clients/${encodeURIComponent(parts[1])}/details`)));
+      } catch (err) {
+        if (err.status === 404) return show(screens.clientDetailsNotFound());
+        throw err;
+      }
+    }
     if ((parts[0] === "held" || parts[0] === "drafts") && parts[1]) await queue.opened(parts[1], state.user.username);
     if (parts[0] === "held" && parts[1]) {
       const held = await api("GET", `/api/v1/held/${encodeURIComponent(parts[1])}`);

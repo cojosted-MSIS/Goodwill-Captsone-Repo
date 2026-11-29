@@ -425,11 +425,24 @@ class WebWalkthrough:
         self._step(f"E3. The {options['no_contact_days']}-day no-contact watchlist", [
             result["summary"], f"Who is past or coming up on {options['no_contact_days']} days with no contact. Active enrollments only, most overdue first.",
         ], "/app/#/queries/no-contact")
+        self._scenario_e4()
         log = self.sign_in(STAFF).get("/api/v1/staff/queries").json()
         self._step("Staff view: every query in the audit", [
             f"{len(log)} queries: type, parameters (a name or date of birth only as \"given\"), and row counts. Never the returned values.",
             "To see it, sign in as outreach.staff and open Query log.",
         ], "/app/#/queries")
+
+    def _scenario_e4(self) -> None:
+        client = "HMIS-C-000101"
+        d = self._call("GET", f"/api/v1/clients/{client}/details")
+        self.refs["E4"] = client
+        self._step("E4. Client details after a lookup: one explicit, audited action", [
+            f"From the lookup result, the worker presses Open client details for {client}.",
+            f"{d['name']}: date of birth, current enrollment ({d['enrollment']['project'] if d['enrollment'] else 'none'}), {d['quadrant']} quadrant,",
+            f"last contact {d['last_contact']}, open items, and the {len(d['recent'])} most recent case notes and services, newest first.",
+            "Never an SSN, not even the last four digits. Read only, through fixed views. Workers only.",
+            "The audit records the client ID only. Nothing from this screen is kept on the device, and it is not available offline.",
+        ], f"/app/#/clients/{client}")
 
     def _new_ref(self, known: set[str]) -> str | None:
         return next((d["id"] for d in self._call("GET", "/api/v1/drafts") if d["id"] not in known), None)

@@ -552,10 +552,46 @@ export function queryForm(kind, { options = null, online = true, error = null, v
     </form>`, { back: "#/queries", backLabel: "Back to looking things up" });
 }
 
-function resultRow(r) {
+function resultRow(r, { details = false } = {}) {
+  const link = details ? `<p><a class="btn plain fit" href="#/clients/${esc(r.client_id)}">Open client details for ${esc(r.name)}</a></p>` : "";
   return `<li class="result"><p><strong>${esc(r.name)}</strong> <span class="mono">${esc(r.client_id)}</span></p>
     <p>Last contact ${esc(r.last_contact)}${r.quadrant ? `, ${esc(r.quadrant)} quadrant` : ""}</p>
-    ${r.detail ? `<p class="small">${esc(r.detail)}</p>` : ""}</li>`;
+    ${r.detail ? `<p class="small">${esc(r.detail)}</p>` : ""}${link}</li>`;
+}
+
+// Client details after a lookup (add-client-details): only the fields the server sends, shown once and never
+// kept. The server never sends an SSN.
+const DETAILS_BACK = { back: "#/queries/lookup", backLabel: "Back to looking someone up" };
+export const DETAILS_OFFLINE = "Client details need a connection. Nothing from this screen is kept on this device, so it cannot be shown offline.";
+
+export function clientDetails(d) {
+  const enrollment = d.enrollment
+    ? `<p><strong>${esc(d.enrollment.project || "Project not recorded")}</strong></p><p>Started ${esc(d.enrollment.start_date || "date not recorded")}</p>`
+    : "<p>No current enrollment.</p>";
+  const open = d.open_items.length ? d.open_items.map((i) => `<span class="chip amber">${icon("alert")}${esc(i)}</span>`).join(" ") : `<span class="chip green">${icon("check")}None</span>`;
+  const recent = d.recent.length
+    ? `<ul class="results">${d.recent.map((r) => `<li class="result"><p><strong>${esc(r.type)}</strong> <span class="small">${esc(r.date || "date not recorded")}</span></p>`
+      + `${r.note ? `<p class="text">${esc(r.note)}</p>` : ""}</li>`).join("")}</ul>`
+    : "<p>No case notes or services are recorded.</p>";
+  return page(d.name || d.client_id, `
+    <p class="mono">${esc(d.client_id)}</p>
+    <div class="card details-card"><h2>About</h2><p>Date of birth ${esc(d.date_of_birth || "not recorded")}</p>
+      <p>Last contact ${esc(d.last_contact || "not recorded")}${d.quadrant ? `, ${esc(d.quadrant)} quadrant` : ""}</p></div>
+    <div class="card details-card"><h2>Current enrollment</h2>${enrollment}</div>
+    <div class="card details-card"><h2>Open items</h2><p>${open}</p></div>
+    <h2>Recent case notes and services</h2><p class="small">Newest first, at most ${esc(d.recent_limit)}.</p>
+    ${recent}
+    <p class="small">From HMIS, read only. Only records your project can see. This screen is not saved on this device, and opening it is recorded with the client ID only.</p>
+    <div class="actions"><a class="btn plain" href="#/queries/lookup">Look up someone else</a></div>`, DETAILS_BACK);
+}
+
+export function clientDetailsNotFound() {
+  return page("No client found", `<div class="banner info" role="status"><p>No client was found with this client ID.</p></div>
+    <div class="actions"><a class="btn plain" href="#/queries/lookup">Look up someone else</a></div>`, DETAILS_BACK);
+}
+
+export function clientDetailsOffline() {
+  return page("You are offline", `<div class="banner warn" role="status"><p>${esc(DETAILS_OFFLINE)}</p></div>${CAPTURE_BANNER}`, DETAILS_BACK);
 }
 
 export function queryResult(kind, out) {
@@ -571,7 +607,7 @@ export function queryResult(kind, out) {
   const r = out.result;
   const groupIcon = (g) => (g.label.startsWith("Past") ? icon("cross") : g.label.startsWith("Approaching") ? icon("alert") : "");
   const groups = r.groups.map((g) => `<h2 class="with-icon">${groupIcon(g)}${esc(g.label)} (${esc(g.rows.length)})</h2>${g.hint ? `<p class="small">${esc(g.hint)}</p>` : ""}`
-    + `<ul class="results">${g.rows.map(resultRow).join("")}</ul>`).join("");
+    + `<ul class="results">${g.rows.map((row) => resultRow(row, { details: kind === "lookup" })).join("")}</ul>`).join("");
   const tiles = r.tiles ? `<div class="tiles">
       <div class="tile red"><span class="tile-count">${esc(r.tiles.past)}</span><span class="tile-word">${icon("cross")}Past ${esc(r.tiles.days)} days</span></div>
       <div class="tile amber"><span class="tile-count">${esc(r.tiles.approaching)}</span><span class="tile-word">${icon("alert")}Approaching ${esc(r.tiles.days)} days</span></div>

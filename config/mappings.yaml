@@ -30,6 +30,9 @@ shared:
     full_number: '\b(?:SSN|social security(?: number)?)\s*(?:is|:|#)?\s*(?P<number>(?:\d{3}|\*{3})-?(?:\d{2}|\*{2})-?\d{4})\b'
     possible_full_number: '\b(?:ssn|social(?:\s+security)?(?:\s+(?:number|no\.?|#))?|soc\.?\s*sec\.?)(?:\s*(?:is|was|:|#|-))*\s*(?:\d[\s./-]{0,2}){7,}'
     any_full_number: '\b\d{3}-\d{2}-\d{4}\b|\b\d{9}\b'
+    # Client details (add-client-details): SSN digits written in a case note, even only the last four,
+    # are hidden before the text is shown. Masked numbers (***-**-1234) are hidden too.
+    digits_in_text: '\*{3}-?\*{2}-?\d{4}|\b(?:ssn|social(?:\s+security)?(?:\s+(?:number|no\.?|#))?|soc\.?\s*sec\.?|last\s+(?:4|four)(?:\s+digits)?)\b[^.\n\d]{0,25}\d(?:[\s./-]?\d){3,8}'
     full_number_quality: full_ssn_reported
 
   # The worker says a question was not asked ("didn't ask about race", "Veteran: didn't ask").

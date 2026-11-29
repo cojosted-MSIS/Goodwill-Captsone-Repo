@@ -56,6 +56,7 @@ The web demo stops at once, and says what to run, if the sealing key or a demo p
 | C | A visit note for Scenario A's client: a case note and a service entry. |
 | D1, D2 | Same name and date of birth already in HMIS: same person (D1), and different person with a reason (D2). |
 | E1 to E3 | The four questions: a SW briefing, a lookup and a status check, and the 60-day no-contact watchlist; then the staff query log. |
+| E4 | Client details after a lookup: Jordan Sample's enrollment, open items, and the 10 most recent case notes and services. |
 | F | Offline capture: network off, write a note, "Saved on device", network on, it uploads and appears as In review, then review and Confirm. |
 
 At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the server's drafts and audit, and the device), **S** skips the optional step (the duplicate after A, or all of F), **K** stops or starts the app server, and **Ctrl+C** stops everything.
@@ -63,6 +64,10 @@ At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the serv
 **Going offline in Scenario F.** The demo opens its screens in Google Chrome (or Microsoft Edge if Chrome is missing, or `--browser`), never the system default or an embedded browser, and names it. The script gives three ways, with the exact clicks. (1) DevTools: click inside the page first, then F12, Fn+F12, Ctrl+Shift+I, or the menu (More tools > Developer tools); Network tab, No throttling to Offline; check that the status line says Offline. (2) The K key, the reliable fallback, really stops the app server; use it whenever DevTools will not open or someone wants proof, and click My notes so the app checks at once. (3) The "Simulate offline" switch, labeled Demo only, exists only with the demo mode on (the demo reset switch, never on in production; a real-browser test proves it is absent otherwise). It makes every request from the page fail. It simulates the connection only; DevTools and the K key are the real tests. Turning off Wi-Fi does nothing, because the app runs on the laptop itself. The cause of the original "F12 does nothing": the demo used the system default browser (Edge on that laptop) while the script spoke of Chrome, and the focus was in the terminal.
 
 `python scripts/take_screenshots.py` regenerates every screenshot in `docs/screenshots/` and writes `docs/screenshots/INDEX.md`.
+
+## Client details after a lookup (add-client-details)
+
+A worker can press **Open client details** on a lookup result to see that one client's full name, date of birth, current enrollment (project and start date), quadrant, last contact, open items, and the 10 most recent case notes and services with their text, newest first. This deliberately relaxes the minimal-replies rule for one explicit, audited action, and is [TBC with Goodwill and Horizon House] (GW-19 in `docs/QUESTIONS.md`). The guardrails: workers only (supervisors and staff get 403); read-only through fixed views with no SSN column (`v_client_details`, `v_enrollment_details`, `v_case_notes`); SSN digits written in a case note hidden before it is shown; a hidden record or a client outside the worker's project reads exactly like none; one audit event with the client ID only; `no-store`, never kept on the device, and unavailable offline. The other query results and the email replies are unchanged. Code: `app/client_details.py`, `app/hmis_reader.py`, `GET /api/v1/clients/{client_id}/details`.
 
 ## How offline works, and what protects it
 

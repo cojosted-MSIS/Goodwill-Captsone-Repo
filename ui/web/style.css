@@ -184,6 +184,8 @@ summary { display: flex; align-items: center; min-height: 48px; font-weight: 700
 
 /* query results and the watchlist tiles */
 .result p { margin: 3px 0; }
+.details-card { margin: 12px 0; }
+.details-card h2 { margin-top: 0; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
 .tile { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--radius); font-weight: 700; }
 .tile.red { background: var(--red-bg); color: var(--red-ink); }

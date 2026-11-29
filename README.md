@@ -98,6 +98,7 @@ It needs a sealing key and the demo passwords in `.env`, and stops and says what
 | D1 | Robin Demo: HMIS-C-000113 matches the SSN digits (recommended), HMIS-C-000114 does not; Same person makes it a visit |
 | D2 | Sam Example: same name and date of birth, different SSN digits; Different person with a reason, entered as confirmed distinct |
 | E1 to E3 | The four questions: a SW briefing, a lookup and a status check, and the 60-day no-contact watchlist; then the staff query log |
+| E4 | Client details after a lookup: Jordan Sample's enrollment, open items, and the 10 most recent case notes and services. Never an SSN; audited with the client ID only; not kept on the device |
 | F | Offline capture: network off, write a note, "Saved on device", network on, it uploads and appears as In review, then review and Confirm |
 
 At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the server's drafts and audit, and the device: its saved notes, notices, cached public key and rules, and profile; the app's own files stay), **S** skips the optional step (the duplicate after A, or all of F), **K** stops or starts the app server, and **Ctrl+C** stops everything.

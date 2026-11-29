@@ -247,6 +247,23 @@ class IntakeCore:
         result["as_of"] = f"{now.astimezone():%m/%d/%Y %I:%M %p}"
         return {"action": "query_answered", "ref": ref, "result": result, "missing": []}
 
+    def client_details(self, client_id: str, worker: Worker) -> dict | None:
+        """Client details after a lookup (add-client-details): one read-only view, audited with the client ID
+        only. None when the client does not exist or the worker's project cannot see it (the same answer)."""
+        from .client_details import view
+
+        now = self.clock()
+        ref = self.store.next_id("QRY")
+        cid = client_id.strip().upper()
+        valid = re.fullmatch(self.config.settings.hmis_queries.client_id_pattern, cid) is not None
+        self.store.audit(ref, "client_details", now, worker.worker_id, query_type="client_details", client_id=cid if valid else "not in the HMIS format")
+        if not valid:
+            return None
+        if self.reader is None:
+            raise ReadRefused("HMIS queries are not available in this setup")
+        found = self.reader.client_details(cid, worker.project, self.config.settings.client_details.recent_limit)
+        return view(found, self.config) if found else None
+
     # ------------------------------------------------------------------ actions: held notes
 
     def confirm_search(self, ref: str, actor: str, worker: Worker, statement: str, *, explicit: bool = False,

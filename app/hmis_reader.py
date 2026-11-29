@@ -77,6 +77,24 @@ NO_CONTACT_ROWS = f"""
 SELECT client_id, first_name, last_initial, last_contact, quadrant FROM ({NO_CONTACT_LAST})
 WHERE last_contact <= ? AND (? IS NULL OR quadrant = ?) ORDER BY last_contact, client_id LIMIT ?
 """
+# Client details (add-client-details): one client the worker's project can see, opened by a worker on purpose.
+# The views have no SSN column, so no SSN can be read here.
+DETAILS_CLIENT = """
+SELECT client_id, first_name, last_name, date_of_birth FROM v_client_details
+WHERE client_id = ? AND visible_to IN ('all', ?) LIMIT 1
+"""
+DETAILS_ENROLLMENT = """
+SELECT project, entry_date FROM v_enrollment_details
+WHERE client_id = ? AND visible_to IN ('all', ?) AND exit_date IS NULL ORDER BY entry_date DESC LIMIT 1
+"""
+DETAILS_CASE_NOTES = """
+SELECT note_date, case_note FROM v_case_notes
+WHERE client_id = ? AND visible_to IN ('all', ?) ORDER BY note_date DESC LIMIT ?
+"""
+DETAILS_SERVICES = """
+SELECT service_date, service_type FROM v_services
+WHERE client_id = ? AND visible_to IN ('all', ?) ORDER BY service_date DESC LIMIT ?
+"""
 STATUS_ID_DOCUMENTS = """
 SELECT doc_type, status, status_date FROM v_id_documents
 WHERE client_id = ? AND visible_to IN ('all', ?) ORDER BY status_date DESC LIMIT ?
@@ -123,6 +141,28 @@ class StatusRow:
     kind: str
     status: str
     status_date: str
+
+
+@dataclass(frozen=True)
+class Recent:
+    on: str | None  # the date
+    kind: str  # "case_note", or "service"
+    service_type: str | None = None  # an option ID; the label comes from config
+    text: str | None = None  # a case note's text
+
+
+@dataclass(frozen=True)
+class ClientDetails:
+    client_id: str
+    first_name: str | None
+    last_name: str | None
+    date_of_birth: str | None
+    project: str | None  # the current (not exited) enrollment's project ID
+    enrolled_on: str | None
+    last_contact: str | None
+    quadrant: str | None
+    open_items: tuple[str, ...]
+    recent: list[Recent]  # newest first, at most the limit asked for
 
 
 def _authorizer(action: int, arg1: str | None, arg2: str | None, db_name: str | None, source: str | None) -> int:
@@ -206,6 +246,23 @@ class HmisReader:
 
     def lookup_by_id(self, client_id: str, project: str) -> list[Neighbor]:
         return [self._with_last_contact(r, project) for r in self._rows(LOOKUP_BY_ID, (client_id, project))]
+
+    # client details
+
+    def client_details(self, client_id: str, project: str, limit: int) -> ClientDetails | None:
+        """One client the project can see, or None: a hidden record reads exactly like one that does not exist."""
+        found = self._rows(DETAILS_CLIENT, (client_id, project))
+        if not found:
+            return None
+        cid, first, last, dob = found[0]
+        enrollment = self._rows(DETAILS_ENROLLMENT, (cid, project))
+        contact = self._rows(LAST_CONTACT, (cid, project))
+        notes = [Recent(on, "case_note", text=text) for on, text in self._rows(DETAILS_CASE_NOTES, (cid, project, limit))]
+        services = [Recent(on, "service", service_type=kind) for on, kind in self._rows(DETAILS_SERVICES, (cid, project, limit))]
+        recent = sorted(notes + services, key=lambda r: (r.on or "", r.kind == "case_note"), reverse=True)[:limit]
+        return ClientDetails(cid, first, last, dob, enrollment[0][0] if enrollment else None, enrollment[0][1] if enrollment else None,
+                             contact[0][0] if contact else None, contact[0][1] if contact else None,
+                             self._open_items(cid, project), recent)
 
     # status
 

@@ -386,7 +386,10 @@ def make_web_states(base: str, hmis_url: str, password: str) -> tuple[list[dict]
         {"name": "27_watchlist_result", "hash": "#/queries/no-contact", "check": ["#quadrant-all"], "submit": "form[data-form=query]"},
         {"name": "28_lookup_needs_more", "hash": "#/queries/lookup", "fill": {"#first_name": "Jordan", "#last_name": "Sample"},
          "submit": "form[data-form=query]"},
+        {"name": "53_client_details", "hash": "#/clients/HMIS-C-000101"},
+        {"name": "54_client_details_not_found", "hash": "#/clients/HMIS-C-000111"},
         {"name": "29_queries_offline", "hash": "#/queries", "offline": True},
+        {"name": "55_client_details_offline", "hash": "#/clients/HMIS-C-000101"},  # still offline from the step above
     ], flagged, late
 
 

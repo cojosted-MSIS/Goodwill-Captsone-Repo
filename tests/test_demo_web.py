@@ -458,3 +458,9 @@ def test_the_email_demo_still_runs():
                          capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(SCRIPTS), timeout=200, check=False)
     assert run.returncode == 0, run.stdout[-1500:]
     assert sum(1 for line in run.stdout.splitlines() if line.startswith("Step")) == 20
+
+
+def test_e4_opens_client_details_for_the_looked_up_client(demo_app):
+    _, refs, text, shown, _, _ = walk(demo_app)
+    assert refs["E4"] == "HMIS-C-000101" and "/app/#/clients/HMIS-C-000101" in shown
+    assert "E4. Client details after a lookup" in text and "Never an SSN" in text and "client ID only" in text

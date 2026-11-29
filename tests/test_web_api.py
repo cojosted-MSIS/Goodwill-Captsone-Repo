@@ -39,6 +39,7 @@ WORKER_ROUTES = [
     ("POST", "/api/v1/queries/lookup", {"client_id": "HMIS-C-000101"}),
     ("POST", "/api/v1/queries/status", {"status_type": "id_document", "client_id": "HMIS-C-000101"}),
     ("POST", "/api/v1/queries/no-contact", {}),
+    ("GET", "/api/v1/clients/HMIS-C-000101/details", None),
     ("POST", "/api/v1/held/INT-0001/searched", {}),
     ("POST", "/api/v1/held/UPD-0001/client", {"client_id": "HMIS-C-000109"}),
     ("POST", f"/api/v1/drafts/{REF}/confirm", {"version": 1}),
@@ -72,7 +73,8 @@ def call(client, method: str, path: str, body):
 
 def test_the_route_table_covers_every_api_route(web):
     paths = {p for p in web.app.openapi()["paths"] if p.startswith("/api/v1")}
-    listed = {p.replace(REF, "{ref}").replace("INT-0001", "{ref}").replace("UPD-0001", "{ref}") for _, p, _ in ALL}
+    listed = {p.replace(REF, "{ref}").replace("INT-0001", "{ref}").replace("UPD-0001", "{ref}").replace("clients/HMIS-C-000101", "clients/{client_id}")
+              for _, p, _ in ALL}
     assert paths == listed | OPEN_ROUTES
 
 

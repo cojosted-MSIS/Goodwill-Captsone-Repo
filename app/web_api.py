@@ -50,6 +50,7 @@ from parser.interface import QueryRequest
 from .core import IntakeCore, Outcome
 from .demo import load_scenarios
 from .demo_reset import CONFIRM_PHRASE, DemoResetRefused
+from .hmis_reader import ReadRefused
 from .note import Note
 from .review import entry_ids, entry_summary, receipt_data, review_data, verification_data
 from .sealing import EnvelopeRefused, Sealer
@@ -539,6 +540,22 @@ def install(app: FastAPI, service: IntakeCore, users: UserDirectory, sealer: Sea
     @router.post("/queries/no-contact")
     def no_contact(body: NoContactIn, user: User = writes_as_worker) -> dict:
         return fixed(user, "no_contact", quadrant=body.quadrant)
+
+    # Client details after a lookup (add-client-details): workers only, read-only, audited with the client ID
+    # only. A record the worker's project cannot see answers exactly like one that does not exist. Every /api
+    # answer is no-store; nothing from here is kept on the device.
+
+    @router.get("/clients/{client_id}/details")
+    def client_details(client_id: str, user: User = reads_as_worker) -> dict:
+        from .client_details import NOT_FOUND
+
+        try:
+            found = service.client_details(client_id[:40], worker_of(user))
+        except ReadRefused:
+            raise HTTPException(status_code=503, detail="HMIS could not be read right now. Please try again later.") from None
+        if found is None:
+            raise HTTPException(status_code=404, detail=NOT_FOUND)
+        return found
 
     # The web demo's reset, only when switched on. Guarded like the email demo's: this machine's mock HMIS only.
 

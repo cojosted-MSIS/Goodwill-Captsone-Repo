@@ -118,6 +118,7 @@ DESCRIPTIONS: dict[str, str | Callable[[Event], str]] = {
     "deleted_after_retention": lambda e: f"{DELETION_NAMES.get(str(e.get('deletion_type')), 'Record')} deleted under the retention rule.",
     "query": _query,
     "query_refused": _refused,
+    "client_details": lambda e: f"Opened client details for {e.get('client_id')}. Only the client ID is recorded, never what was shown.",
 }
 
 
