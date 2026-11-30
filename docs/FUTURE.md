@@ -77,3 +77,22 @@ For the build:
 10. How each choice is tested without real neighbor data.
 
 The open questions in `openspec/changes/archive/2026-11-02-add-new-client-enrollment-demo/design.md` (consent signature, retention, AI policy) name who to ask at Goodwill, Horizon House, and CHIP.
+
+# Offline dictation: options for production
+
+Today dictation needs a connection: the clip is sent once and turned into text on the server, and the button is disabled offline ("Dictation needs a connection. You can type your note now."). Two ways it could work offline, each with security questions to answer first:
+
+1. **Record now, transcribe later.** The clip would wait on the device until the connection returns. It would have to be sealed like a queued note (the device must not be able to play it back), count against the 72-hour expiry and the 12-hour offline limit, be wiped at sign-out, and survive a refused upload without being readable. Questions: may audio of a neighbor sit on a phone at all [TBC with Goodwill]? Audio is far larger than text, so how much may a device hold? The worker would review a transcript hours later, without the conversation fresh in mind.
+2. **An on-device model.** A speech model running in the browser (WebAssembly or WebGPU) would keep audio on the device and never send it. Questions: the model is tens to hundreds of MB for the app shell to cache; phones vary widely in speed; accuracy on names and numbers is lower with small models; and the model files would need the same integrity checks as the app.
+
+Either way, Transcription can mishear names, dates, and numbers, so the review screen remains the safeguard.
+
+# Choosing production AI providers
+
+These are decisions for Goodwill and DeveloperTown with Goodwill IT, not for this prototype.
+
+## The LLM note parser (GW-16)
+REALLMS (the gemma and qwen models) is an Indiana University service available only to IU students, used here for demo purposes with synthetic notes. Goodwill cannot use it, so it is not a production option. The production LLM provider must be chosen with Goodwill IT and reviewed for privacy before any real client data is used (GW-16). The place to change it is the `parser` setting in `config/settings.yaml` (with its connection settings, today under `reallms:`, and `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` in the environment) and the parser interface in `parser/interface.py`: an OpenAI-compatible provider can reuse the existing adapter by configuration; any other needs one new parser class behind the same interface.
+
+## Speech to text for dictation (GW-20)
+The production speech-to-text provider is chosen by Goodwill and DeveloperTown with Goodwill IT (GW-20): for example a self-hosted model on Goodwill's own servers, or a vendor under an agreement that covers client data. If a hosted service is used, the audio of a worker describing a neighbor leaves Goodwill's control. The `dictation.provider` setting and the provider adapter (`app/dictation.py`, one small class per provider behind the same interface) make the swap a configuration change rather than a rewrite: an OpenAI-compatible service needs only `dictation.hosted` and its key; any other API needs one new adapter class, and nothing else changes.

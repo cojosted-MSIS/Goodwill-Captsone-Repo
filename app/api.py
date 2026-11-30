@@ -167,10 +167,11 @@ def run_housekeeping_every(service: IntakeService, seconds: float) -> threading.
 
 
 def create_app(service: IntakeService, hmis_admin: httpx.Client | None = None,
-               users: UserDirectory | None = None, sealer: Sealer | None = None) -> FastAPI:
+               users: UserDirectory | None = None, sealer: Sealer | None = None, dictation=None) -> FastAPI:
     """`hmis_admin` reaches the mock HMIS for the demo reset only (default: the configured address).
     `users` holds the sign-in accounts (default: the demo accounts, with passwords from the environment).
-    `sealer` holds the keys that open notes sealed on a device (default: from the environment)."""
+    `sealer` holds the keys that open notes sealed on a device (default: from the environment).
+    `dictation` turns speech into text (default: from config; False switches it off)."""
     app = FastAPI(title="Outreach intake (demo, synthetic data only)")
     app.add_middleware(WebHeaders)
     if users is None:
@@ -187,7 +188,8 @@ def create_app(service: IntakeService, hmis_admin: httpx.Client | None = None,
         with httpx.Client(base_url=service.config.settings.hmis_base_url, timeout=5) as admin:
             return reset_demo(service, admin)
 
-    install_web_api(app, service, users, sealer, reset_everything if service.config.settings.demo.web_reset else None)
+    install_web_api(app, service, users, sealer, reset_everything if service.config.settings.demo.web_reset else None,
+                    dictation_provider=dictation)
 
     email = service.config.settings.channels.email.enabled
 

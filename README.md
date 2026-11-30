@@ -45,7 +45,7 @@ In VS Code, choose the `.venv` interpreter (Ctrl+Shift+P, "Python: Select Interp
 
 ### REALLMS key (only for the LLM parser)
 
-The default parser is the rule-based stub, which needs no key. To use REALLMS (the IU-hosted LLM service), read [docs/reference/reallms/REALLMS_GUIDE.md](docs/reference/reallms/REALLMS_GUIDE.md) first. Each teammate needs their own key from the RT Projects allocation page (keys from the REALLMS Chat site do not work). Then:
+The default parser is the rule-based stub, which needs no key. REALLMS is an IU service available only to IU students, used here for demos with synthetic notes; Goodwill cannot use it, and the production LLM provider is chosen with Goodwill IT and reviewed for privacy before real client data (GW-16 in `docs/QUESTIONS.md`). To use REALLMS (the IU-hosted LLM service) for the demo, read [docs/reference/reallms/REALLMS_GUIDE.md](docs/reference/reallms/REALLMS_GUIDE.md) first. Each teammate needs their own key from the RT Projects allocation page (keys from the REALLMS Chat site do not work). Then:
 
 ```bash
 cp .env.example .env      # Windows: copy .env.example .env
@@ -98,11 +98,21 @@ It needs a sealing key and the demo passwords in `.env`, and stops and says what
 | D1 | Robin Demo: HMIS-C-000113 matches the SSN digits (recommended), HMIS-C-000114 does not; Same person makes it a visit |
 | D2 | Sam Example: same name and date of birth, different SSN digits; Different person with a reason, entered as confirmed distinct |
 | E1 to E3 | The four questions: a SW briefing, a lookup and a status check, and the 60-day no-contact watchlist; then the staff query log |
+| E4 | Client details after a lookup: Jordan Sample's enrollment, open items, and the 10 most recent case notes and services. Never an SSN; audited with the client ID only; not kept on the device |
 | F | Offline capture: network off, write a note, "Saved on device", network on, it uploads and appears as In review, then review and Confirm |
+| G | Dictation: press Dictate your note, speak, stop, check the words in the box, then Draft my note. Typed text to paste is in the script if the room is noisy or the model is not installed |
 
 At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the server's drafts and audit, and the device: its saved notes, notices, cached public key and rules, and profile; the app's own files stay), **S** skips the optional step (the duplicate after A, or all of F), **K** stops or starts the app server, and **Ctrl+C** stops everything.
 
-**Going offline in Scenario F**, on a Windows laptop: prefer Chrome DevTools (F12, the Network tab, the "No throttling" dropdown, Offline). Chrome tells the app at once, so the status line and the upload react with no wait. Press **K** instead to really stop the app server, when the DevTools panel is in the way or someone wants proof; then click My notes so the app checks at once. Turning off Wi-Fi does nothing: the app runs on the laptop itself.
+**Going offline in Scenario F.** The demo opens its screens in Google Chrome (or Microsoft Edge if Chrome is not installed; pass `--browser` to choose) and says which. Use that window. The script gives three ways, with the exact clicks:
+
+1. **DevTools**, a real test of the browser's network. Click inside the app page first (if the terminal has the focus, F12 goes there; in VS Code it is Go to Definition). Open DevTools with F12 (Fn+F12 on laptops whose top keys are media keys), Ctrl+Shift+I, or the menu: the three dots > More tools > Developer tools. In the Network tab, change No throttling to Offline. Check that the status line at the top says Offline.
+2. **The K key**, the reliable fallback: it really stops the app server. Use it whenever DevTools will not open, the panel is in the way, or someone wants proof; then click My notes so the app checks at once.
+3. **Simulate offline (Demo only)**, a switch under the status line that exists only when the demo mode is on (never in a real setup). It makes every request from the page fail, so the app behaves as offline. It simulates the connection and tests nothing about the network: ways 1 and 2 are the real tests.
+
+Turning off Wi-Fi does nothing: the app runs on the laptop itself. With `--auto`, `--offline-method server|devtools|simulate` picks the way.
+
+**Dictation (Scenario G, optional).** The microphone button turns speech into text in the note box; nothing is sent until Draft my note. It runs on this server with faster-whisper, which is not installed by default: `pip install -e .[dictation]` (about 91 MB), and the `base` speech model (about 148 MB) downloads on first use into the Hugging Face cache. Without it, the button says dictation is not set up, and the script gives typed text to paste. Transcription can mishear names, dates, and numbers, so the review screen remains the safeguard.
 
 Screenshots of every screen are in [docs/screenshots/](docs/screenshots/) ([the list](docs/screenshots/INDEX.md)). To regenerate all of them (ports 8765 and 8000 must be free; needs Chrome or Edge and Node.js):
 

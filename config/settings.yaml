@@ -10,7 +10,9 @@ email_retention_hours: 0
 # Which parser implementation to use: rule_stub (default, used by tests) or reallms.
 parser: rule_stub
 
-# REALLMS, the IU-hosted LLM service. Synthetic data only.
+# REALLMS, the IU-hosted LLM service: available only to IU students, for demos with synthetic notes only.
+# Goodwill cannot use it. The production LLM provider is chosen with Goodwill IT and reviewed for privacy
+# before real client data is used (docs/QUESTIONS.md GW-16); it is changed here, with `parser` above.
 # See docs/reference/reallms/REALLMS_GUIDE.md. Environment variables (from .env) override:
 #   LLM_BASE_URL  overrides base_url
 #   LLM_MODEL     overrides model (must be the model or one of the fallback models)
@@ -52,6 +54,32 @@ hmis_queries:
     id_document: ID document
     housing_assessment: Housing assessment
   email_retention_hours: 24          # query emails are deleted this long after the reply [TBC]
+
+# Client details after a lookup (add-client-details). This relaxes the minimal-replies rule for one
+# explicit, audited action by a worker [TBC with Goodwill and Horizon House]. Read-only, through fixed
+# allowlisted views; never an SSN, not even the last four digits.
+client_details:
+  recent_limit: 10                   # the most recent case notes and services shown, newest first
+
+# Dictation (add-dictation): speech to text into the note box. The worker edits the text and presses Draft
+# my note; nothing is drafted or sent before that. Audio is handled in memory only: never stored, logged,
+# audited, or cached. Transcription can mishear names, dates, and numbers; the review screen is the safeguard.
+dictation:
+  provider: local          # local (faster-whisper on this server, the default), hosted, or off
+  max_seconds: 120         # the longest clip accepted
+  max_bytes: 5242880       # 5 MB, the largest clip accepted
+  clips_per_window: 30     # per worker, in memory
+  window_minutes: 10
+  local:
+    model_size: base       # base (about 148 MB) or small (about 486 MB). Optional package: pip install -e .[dictation]
+    compute_type: int8     # CPU friendly
+    download_root: null    # null: the Hugging Face cache (%USERPROFILE%\.cache\huggingface\hub)
+    language: en
+  hosted:                  # off unless all three are set [TBC with Goodwill: may audio leave the server?]
+    base_url: null         # an OpenAI-compatible service, for example https://.../v1
+    model: null
+    api_key_env: DICTATION_API_KEY   # the key comes only from the environment, never this file
+    timeout_seconds: 60
 
 # Same name and date of birth verification (add-existing-client-updates).
 verification:

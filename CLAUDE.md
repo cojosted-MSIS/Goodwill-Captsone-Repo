@@ -17,10 +17,12 @@ A web application for Horizon House street outreach workers, with offline captur
 - Nothing is entered without an explicit Confirm (the button, or a CONFIRM reply in the email channel) from the note's author on the current draft version. Confirm is disabled offline and never queued.
 - Nothing about a client is stored on a device except the worker's own queued notes, sealed so the device cannot read them. The service worker caches only the static app shell, never an `/api` answer. Refused SSN text is never written anywhere.
 - The model never writes SQL, and nothing writes to HMIS except Confirm.
+- Dictation (`openspec/changes/add-dictation/`) only fills the note box: nothing is drafted or sent until Draft my note. Audio is processed in memory and never stored, logged, audited, cached, or put on the device; the transcript gets the same SSN masking and refusal as typed text.
 - Never infer or make up values. Missing values stay blank and flagged.
 - Never commit, print or log an API key or any secret. `.env` stays git-ignored. Run the secret scan and show the result before any push.
 - The language model never writes SQL and never decides what data a reply contains. It only picks one of the fixed query types and copies parameters, which code validates.
 - Query replies carry minimal data: no SSN, no date of birth and no case note text. A record the worker cannot see is answered exactly as if it does not exist.
+- One deliberate exception (`openspec/changes/add-client-details/`): a worker may open Client details for one client from a lookup result: full name, date of birth, current enrollment, quadrant, last contact, open items, and the most recent case notes and services. Never an SSN, not even the last four. Workers only, read-only through fixed views, audited with the client ID only, `no-store`, never kept on the device, and unavailable offline [TBC with Goodwill and Horizon House]. Every other query reply stays minimal.
 - When a same-name verification is open, Confirm is refused until the worker says same person or different person.
 - Never commit, print, or log a password, a session token, or a sealing key. Placeholders only in `.env.example`.
 - Out of scope: signatures and consent signing, photos, family members, VI-SPDAT, diversion, DV, income, referrals and CE events, real email, real HMIS, production hosting and sign-in, and HMIS search or reporting beyond the four fixed query types.

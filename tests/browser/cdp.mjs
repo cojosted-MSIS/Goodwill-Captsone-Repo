@@ -38,10 +38,11 @@ export class App {
 }
 
 export class Browser {
-  static async launch(path, { headless = true } = {}) {
+  // `args`: extra Chrome switches, for example a fake microphone fed from a file for the dictation test.
+  static async launch(path, { headless = true, args = [] } = {}) {
     const b = new Browser();
     b.profile = mkdtempSync(join(tmpdir(), "offline-test-"));
-    b.proc = spawn(path, [...(headless ? ["--headless=new", "--disable-gpu"] : []), "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${b.profile}`, "about:blank"], { stdio: "ignore" });
+    b.proc = spawn(path, [...(headless ? ["--headless=new", "--disable-gpu"] : []), "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${b.profile}`, ...args, "about:blank"], { stdio: "ignore" });
     const file = join(b.profile, "DevToolsActivePort");
     const url = await until(async () => {
       if (!existsSync(file)) return null;

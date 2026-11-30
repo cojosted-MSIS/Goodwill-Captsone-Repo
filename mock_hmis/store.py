@@ -29,7 +29,8 @@ from .rules import IdPrefixes
 DEFAULT_SEED = Path(__file__).resolve().parent.parent / "sample-data" / "hmis_seed.yaml"
 
 # Views the intake system may read. Anything else is refused by its read-only connection.
-READ_VIEWS = ("v_clients", "v_contacts", "v_id_documents", "v_housing_assessments", "v_enrollments", "v_services")
+READ_VIEWS = ("v_clients", "v_contacts", "v_id_documents", "v_housing_assessments", "v_enrollments", "v_services",
+              "v_client_details", "v_enrollment_details", "v_case_notes")
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -60,7 +61,7 @@ CREATE TABLE IF NOT EXISTS housing_assessments (
 );
 CREATE TABLE IF NOT EXISTS case_notes (
     case_note_id TEXT PRIMARY KEY, client_id TEXT NOT NULL, note_date TEXT, case_note TEXT, fields TEXT NOT NULL,
-    visible_to TEXT NOT NULL DEFAULT 'all'
+    visible_to TEXT NOT NULL DEFAULT 'all', seeded INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS services (
     service_id TEXT PRIMARY KEY, client_id TEXT NOT NULL, service_date TEXT, service_type TEXT, quadrant TEXT,
@@ -91,13 +92,24 @@ CREATE VIEW v_enrollments AS
 DROP VIEW IF EXISTS v_services;
 CREATE VIEW v_services AS
     SELECT client_id, service_date, service_type, visible_to FROM services;
+-- Client details (add-client-details): the full name and date of birth, never an SSN column.
+DROP VIEW IF EXISTS v_client_details;
+CREATE VIEW v_client_details AS
+    SELECT client_id, first_name, last_name, date_of_birth, visible_to FROM clients;
+DROP VIEW IF EXISTS v_enrollment_details;
+CREATE VIEW v_enrollment_details AS
+    SELECT client_id, project, entry_date, exit_date, visible_to FROM enrollments;
+DROP VIEW IF EXISTS v_case_notes;
+CREATE VIEW v_case_notes AS
+    SELECT client_id, note_date, case_note, visible_to FROM case_notes;
 """
 
 # Columns added after the first release, for database files made before them.
 ADDED_COLUMNS = {
     "clients": [("entered_date", "TEXT")],
-    "enrollments": [("entry_date", "TEXT"), ("exit_date", "TEXT"), ("seeded", "INTEGER NOT NULL DEFAULT 0")],
+    "enrollments": [("entry_date", "TEXT"), ("exit_date", "TEXT"), ("seeded", "INTEGER NOT NULL DEFAULT 0"), ("project", "TEXT")],
     "services": [("seeded", "INTEGER NOT NULL DEFAULT 0")],
+    "case_notes": [("seeded", "INTEGER NOT NULL DEFAULT 0")],
 }
 
 TABLES = ("clients", "enrollments", "ce_enrollments", "contacts", "id_documents", "housing_assessments", "case_notes",
@@ -146,6 +158,7 @@ class MockHmisStore:
 
     def _load_seed(self, data: dict) -> None:
         today = self._today or date.today()
+        default_project = data.get("default_project_id")
 
         def day(days_ago: int) -> str:
             return (today - timedelta(days=int(days_ago))).isoformat()
@@ -163,9 +176,15 @@ class MockHmisStore:
             # One program enrollment from the day the record was entered; exited when the seed says so.
             exited = c.get("exited_days_ago")
             self._db.execute(
-                "INSERT INTO enrollments (enrollment_id, client_id, fields, visible_to, entry_date, exit_date, seeded)"
-                " VALUES (?, ?, '{}', ?, ?, ?, 1)",
-                (f"SEED-E-{c['id'][-6:]}", c["id"], visible, entered, day(exited) if exited is not None else None))
+                "INSERT INTO enrollments (enrollment_id, client_id, fields, visible_to, entry_date, exit_date, seeded, project)"
+                " VALUES (?, ?, '{}', ?, ?, ?, 1, ?)",
+                (f"SEED-E-{c['id'][-6:]}", c["id"], visible, entered, day(exited) if exited is not None else None,
+                 c.get("project_id", default_project)))
+            for n, note in enumerate(c.get("case_notes", [])):
+                self._db.execute(
+                    "INSERT INTO case_notes (case_note_id, client_id, note_date, case_note, fields, visible_to, seeded)"
+                    " VALUES (?, ?, ?, ?, '{}', ?, 1)",
+                    (f"SEED-N-{c['id'][-6:]}-{n}", c["id"], day(note["days_ago"]), note["text"], visible))
             for n, s in enumerate(c.get("services", [])):
                 self._db.execute(
                     "INSERT INTO services (service_id, client_id, service_date, service_type, quadrant, fields,"
@@ -217,9 +236,9 @@ class MockHmisStore:
     def add_enrollment(self, client_id: str, fields: dict[str, Any]) -> str:
         with self._lock, self._db:
             enrollment_id = self._next_id(self._prefixes.enrollment)
-            self._db.execute("INSERT INTO enrollments (enrollment_id, client_id, fields, entry_date) VALUES (?, ?, ?, ?)",
+            self._db.execute("INSERT INTO enrollments (enrollment_id, client_id, fields, entry_date, project) VALUES (?, ?, ?, ?, ?)",
                              (enrollment_id, client_id, json.dumps(fields, default=str),
-                              str(fields["enrollment_date"]) if fields.get("enrollment_date") else None))
+                              str(fields["enrollment_date"]) if fields.get("enrollment_date") else None, fields.get("project_id")))
             return enrollment_id
 
     def add_ce_enrollment(self, client_id: str, fields: dict[str, Any]) -> str:
@@ -307,7 +326,7 @@ class MockHmisStore:
     def update_counts(self) -> dict[str, int]:
         """Totals of case notes and services entered for existing clients. For in-process tests only."""
         with self._lock:
-            return {"case_notes": self._db.execute("SELECT COUNT(*) FROM case_notes").fetchone()[0],
+            return {"case_notes": self._db.execute("SELECT COUNT(*) FROM case_notes WHERE seeded = 0").fetchone()[0],
                     "services": self._db.execute("SELECT COUNT(*) FROM services WHERE seeded = 0").fetchone()[0]}
 
     def close(self) -> None:

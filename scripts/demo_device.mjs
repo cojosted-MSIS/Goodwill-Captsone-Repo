@@ -35,9 +35,18 @@ const commands = {
     if (off) await pillIs("Offline");
     return {};
   },
+  async simulate({ offline: off }) {
+    await until(() => b.eval('Boolean(document.getElementById("simulate-offline"))'), "the demo-only Simulate offline switch");
+    const on = await b.eval('document.getElementById("simulate-offline").getAttribute("aria-checked") === "true"');
+    if (on !== off) await b.eval('document.getElementById("simulate-offline").click()');
+    offline = off;
+    await pillIs(off ? "Offline" : "Online");
+    return {};
+  },
   async pill() { return { pill: await b.pill() }; },
   async write({ note }) {
     await b.hash("#/new");
+    if (!(await b.eval('Boolean(document.getElementById("note-text"))'))) throw new Error(`the note form is not shown: ${(await b.text()).slice(0, 300)}`);
     const before = await b.renders();
     await b.eval(`(() => { document.getElementById("note-text").value = ${JSON.stringify(note)}; document.querySelector("form[data-form=new-note]").requestSubmit(); })()`);
     await b.afterRender(before, "#/");

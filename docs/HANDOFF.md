@@ -39,6 +39,8 @@ Then open http://127.0.0.1:8000/app/ and sign in as `j.alvarez` (worker), `outre
 
 The default parser is a rule-based stub that needs no key. To use the live model, add your own REALLMS key to `.env` and start the app with `--parser reallms`. Read `docs/reference/reallms/REALLMS_GUIDE.md` first.
 
+**Choosing the LLM provider for production.** REALLMS (the gemma and qwen models) is an Indiana University service available only to IU students, used here for demo purposes with synthetic notes. Goodwill cannot use it, so it is not a production option. The production LLM provider must be chosen with Goodwill IT and reviewed for privacy before any real client data is used (GW-16). The place to change it is the `parser` setting in `config/settings.yaml` (with its connection settings, today under `reallms:`, and `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` in the environment) and the parser interface in `parser/interface.py`: an OpenAI-compatible provider can reuse the existing adapter by configuration; any other needs one new parser class behind the same interface.
+
 ## Run the demo
 
 ```bash
@@ -56,13 +58,25 @@ The web demo stops at once, and says what to run, if the sealing key or a demo p
 | C | A visit note for Scenario A's client: a case note and a service entry. |
 | D1, D2 | Same name and date of birth already in HMIS: same person (D1), and different person with a reason (D2). |
 | E1 to E3 | The four questions: a SW briefing, a lookup and a status check, and the 60-day no-contact watchlist; then the staff query log. |
+| E4 | Client details after a lookup: Jordan Sample's enrollment, open items, and the 10 most recent case notes and services. |
 | F | Offline capture: network off, write a note, "Saved on device", network on, it uploads and appears as In review, then review and Confirm. |
+| G | Dictation: speak a note, check the words, then Draft my note (typed fallback text in the script). |
 
 At each pause: **Enter** goes on, **R** resets the demo (the mock HMIS, the server's drafts and audit, and the device), **S** skips the optional step (the duplicate after A, or all of F), **K** stops or starts the app server, and **Ctrl+C** stops everything.
 
-**Going offline in Scenario F.** The script gives two ways, with the exact clicks. Prefer Chrome DevTools (F12, Network tab, the "No throttling" dropdown, Offline) on a Windows laptop: Chrome tells the app at once, so the status line and the upload react with no wait. The K key really stops the app server; use it when the DevTools panel is in the way or someone wants proof, and click My notes so the app checks at once. Turning off Wi-Fi does nothing, because the app runs on the laptop itself.
+**Going offline in Scenario F.** The demo opens its screens in Google Chrome (or Microsoft Edge if Chrome is missing, or `--browser`), never the system default or an embedded browser, and names it. The script gives three ways, with the exact clicks. (1) DevTools: click inside the page first, then F12, Fn+F12, Ctrl+Shift+I, or the menu (More tools > Developer tools); Network tab, No throttling to Offline; check that the status line says Offline. (2) The K key, the reliable fallback, really stops the app server; use it whenever DevTools will not open or someone wants proof, and click My notes so the app checks at once. (3) The "Simulate offline" switch, labeled Demo only, exists only with the demo mode on (the demo reset switch, never on in production; a real-browser test proves it is absent otherwise). It makes every request from the page fail. It simulates the connection only; DevTools and the K key are the real tests. Turning off Wi-Fi does nothing, because the app runs on the laptop itself. The cause of the original "F12 does nothing": the demo used the system default browser (Edge on that laptop) while the script spoke of Chrome, and the focus was in the terminal.
 
 `python scripts/take_screenshots.py` regenerates every screenshot in `docs/screenshots/` and writes `docs/screenshots/INDEX.md`.
+
+## Client details after a lookup (add-client-details)
+
+A worker can press **Open client details** on a lookup result to see that one client's full name, date of birth, current enrollment (project and start date), quadrant, last contact, open items, and the 10 most recent case notes and services with their text, newest first. This deliberately relaxes the minimal-replies rule for one explicit, audited action, and is [TBC with Goodwill and Horizon House] (GW-19 in `docs/QUESTIONS.md`). The guardrails: workers only (supervisors and staff get 403); read-only through fixed views with no SSN column (`v_client_details`, `v_enrollment_details`, `v_case_notes`); SSN digits written in a case note hidden before it is shown; a hidden record or a client outside the worker's project reads exactly like none; one audit event with the client ID only; `no-store`, never kept on the device, and unavailable offline. The other query results and the email replies are unchanged. Code: `app/client_details.py`, `app/hmis_reader.py`, `GET /api/v1/clients/{client_id}/details`.
+
+## Dictation (add-dictation)
+
+A microphone button on the note screens records up to 120 seconds; the server turns it into text, which goes into the note box for the worker to edit. Nothing is drafted or sent until the worker presses Draft my note. **Transcription can mishear names, dates, and numbers, so the review screen remains the safeguard.** `POST /api/v1/dictation` is workers only, with the CSRF token, rate limited, at most 120 seconds and 5 MB. The audio is processed in memory (faster-whisper decodes from `io.BytesIO`), never written to disk, stored, logged, audited, cached, or put on the device; the answer is the transcript only, `no-store`, after the same SSN masking and refusal as typed text. The audit keeps seconds and characters only. Provider: `dictation.provider` is `local` (default), `hosted` (off unless configured, [TBC with Goodwill]), or `off`. faster-whisper is optional: `pip install -e .[dictation]` (about 91 MB), then the `base` model (about 148 MB) downloads on first use into the Hugging Face cache. Without it, the button says dictation is not set up. Offline dictation is in `docs/FUTURE.md`; open questions are GW-20 to GW-22.
+
+**Choosing the speech-to-text provider for production.** The production speech-to-text provider is chosen by Goodwill and DeveloperTown with Goodwill IT (GW-20): for example a self-hosted model on Goodwill's own servers, or a vendor under an agreement that covers client data. If a hosted service is used, the audio of a worker describing a neighbor leaves Goodwill's control. The `dictation.provider` setting and the provider adapter (`app/dictation.py`, one small class per provider behind the same interface) make the swap a configuration change rather than a rewrite: an OpenAI-compatible service needs only `dictation.hosted` and its key; any other API needs one new adapter class, and nothing else changes.
 
 ## How offline works, and what protects it
 
@@ -90,7 +104,8 @@ The prototype stands in for each of these; none is production-ready.
 | Hosting | Localhost | HTTPS (service workers and browser encryption need it), a reverse proxy that keeps the Host header, monitoring that never logs content |
 | Keys | Private keys in `.env` | A key vault, a rotation procedure (keep old keys at least 72 hours), and who may hold them |
 | Data | SQLite, retention jobs on a timer in the app | A managed database, backups, a real scheduler, and Goodwill's retention limits |
-| The parser | A rule stub; REALLMS for synthetic text only | Where AI may run under Goodwill's AI policy, evaluation on real-shaped notes, and a human spot-check for multi-person notes |
+| The parser | A rule stub; REALLMS (an IU-only demo service, not available to Goodwill) for synthetic text only | A production LLM provider chosen with Goodwill IT and reviewed for privacy before real client data (the `parser` setting), evaluation on real-shaped notes, and a human spot-check for multi-person notes |
+| Speech to text | faster-whisper on the app server | A provider chosen by Goodwill and DeveloperTown with Goodwill IT (the `dictation.provider` setting) |
 | Devices | Any browser | Managed devices or a policy for shared ones, and a decision on the last four SSN digits on a device |
 | Demo-only parts | `--demo-reset`, `--draft-content-views`, the email demo routes, the scripted Scenario B parser | Removed or switched off; none is safe with real data |
 

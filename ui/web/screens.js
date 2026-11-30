@@ -27,6 +27,8 @@ const ICONS = {
   device: '<rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7.5 12.5h1"/>',
   chevron: '<path d="M4 6l4 4 4-4"/>',
   wifiOff: '<path d="M1.5 1.5l13 13M3 7a8 8 0 0 1 3-1.8M13 7a8 8 0 0 0-4.5-2.2M5.2 9.5a4.5 4.5 0 0 1 2.3-1.1M8 12.5v.01"/>',
+  mic: '<rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2M5.5 14.5h5"/>',
+  stop: '<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>',
 };
 
 export function icon(name) {
@@ -59,6 +61,14 @@ const SYNC_PILLS = { online: ["green", "check", "Online"], offline: ["grey", "wi
 export function syncPill(state) {
   const [color, iconName, word] = SYNC_PILLS[state];
   return { className: `chip ${color} sync`, html: `${icon(iconName)}${word}` };
+}
+
+// Demo only: a switch that makes the page behave as offline for presenting. app.js adds it only when the
+// server's demo mode is on. It simulates the connection; stopping the server or DevTools are the real tests.
+export function demoSwitch(on) {
+  return `<div class="demo-switch" id="demo-switch"><span class="chip amber">${icon("alert")}Demo only</span>`
+    + `<button type="button" class="btn plain fit" id="simulate-offline" role="switch" aria-checked="${on ? "true" : "false"}">`
+    + `Simulate offline: ${on ? "On" : "Off"}</button></div>`;
 }
 
 function page(title, body, { back = "#/", backLabel = "Back to my notes" } = {}) {
@@ -219,7 +229,32 @@ export function home({ user, drafts = [], held = [], messages = [], device = nul
 
 // Writing a note
 
-export function noteForm({ kind = "new", error = null, text = "", title = "", online = true, notice = null, blocked = null } = {}) {
+// Dictation (add-dictation): the microphone panel above the note box. Its states: checking, ready,
+// recording (with a timer and a stop button), transcribing, done, failed, denied, offline, unavailable.
+// The words go into the note box for the worker to edit; nothing is sent until Draft my note.
+export const DICTATION_OFFLINE = "Dictation needs a connection. You can type your note now.";
+export const DICTATION_CHECK = "Dictation can mishear names, dates, and numbers. Check them in your note, and again on the draft.";
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+export function dictationPanel({ state = "checking", seconds = 0, max = 120, message = null } = {}) {
+  const mic = (label, attrs = "") => `<button type="button" class="btn plain mic" id="dictate" data-dictate="start"${attrs}>${icon("mic")}${esc(label)}</button>`;
+  const line = (text, kind = "small") => `<p class="${kind}" id="dictation-status" role="status" aria-live="polite">${esc(text)}</p>`;
+  const body = {
+    checking: mic("Dictate your note", " disabled") + line("Checking whether dictation is available."),
+    ready: mic("Dictate your note") + line(`Speak your note, up to ${clock(max)} minutes. The words go into the box below for you to check and edit. Nothing is sent until you press Draft my note.`),
+    recording: `<button type="button" class="btn primary mic recording" id="dictate" data-dictate="stop">${icon("stop")}Stop recording</button>`
+      + line(`Recording ${clock(seconds)} of ${clock(max)}. Press Stop recording when you are done.`, "lead"),
+    transcribing: mic("Turning your words into text", ' disabled aria-busy="true"') + line("Turning your words into text. This can take a few seconds."),
+    done: mic("Dictate more") + line(`Done. Your words were added to the note below. ${DICTATION_CHECK}`),
+    failed: mic("Try dictating again") + `<div class="banner error" role="alert"><p>${esc(message || "The recording could not be turned into text. Please try again, or type your note.")}</p></div>`,
+    denied: mic("Try dictating again") + `<div class="banner warn" role="alert"><p>The microphone is blocked for this site. To dictate, allow the microphone in your browser's site settings (the icon next to the address), then press Try dictating again. You can type your note now.</p></div>`,
+    offline: mic("Dictate your note", " disabled") + line(DICTATION_OFFLINE),
+    unavailable: line(message || "Dictation is not available here. You can type your note."),
+  }[state];
+  return `<div class="dictation" id="dictation" data-state="${esc(state)}">${body}</div>`;
+}
+
+export function noteForm({ kind = "new", error = null, text = "", title = "", online = true, notice = null, blocked = null, dictation = null } = {}) {
   const update = kind === "update";
   const help = update
     ? "Write what happened on this visit. Give the client's HMIS client ID, or their first and last name with the full date of birth."
@@ -236,6 +271,7 @@ export function noteForm({ kind = "new", error = null, text = "", title = "", on
       <p class="small" id="title-help">Only you see it, for example "Kim, NW quadrant".</p>
       <label for="note-text">Your note</label>
       <p class="small" id="note-help">${esc(help)}</p>
+      ${blocked ? "" : dictationPanel(dictation || { state: online ? "checking" : "offline" })}
       <textarea id="note-text" name="text" rows="10" required autocomplete="off" spellcheck="false" aria-describedby="note-help ssn-warning">${esc(text)}</textarea>
       <button type="submit" class="btn primary"${blocked ? " disabled" : ""}>${online ? "Draft my note" : "Save on this device"}</button>
     </form>
@@ -544,10 +580,46 @@ export function queryForm(kind, { options = null, online = true, error = null, v
     </form>`, { back: "#/queries", backLabel: "Back to looking things up" });
 }
 
-function resultRow(r) {
+function resultRow(r, { details = false } = {}) {
+  const link = details ? `<p><a class="btn plain fit" href="#/clients/${esc(r.client_id)}">Open client details for ${esc(r.name)}</a></p>` : "";
   return `<li class="result"><p><strong>${esc(r.name)}</strong> <span class="mono">${esc(r.client_id)}</span></p>
     <p>Last contact ${esc(r.last_contact)}${r.quadrant ? `, ${esc(r.quadrant)} quadrant` : ""}</p>
-    ${r.detail ? `<p class="small">${esc(r.detail)}</p>` : ""}</li>`;
+    ${r.detail ? `<p class="small">${esc(r.detail)}</p>` : ""}${link}</li>`;
+}
+
+// Client details after a lookup (add-client-details): only the fields the server sends, shown once and never
+// kept. The server never sends an SSN.
+const DETAILS_BACK = { back: "#/queries/lookup", backLabel: "Back to looking someone up" };
+export const DETAILS_OFFLINE = "Client details need a connection. Nothing from this screen is kept on this device, so it cannot be shown offline.";
+
+export function clientDetails(d) {
+  const enrollment = d.enrollment
+    ? `<p><strong>${esc(d.enrollment.project || "Project not recorded")}</strong></p><p>Started ${esc(d.enrollment.start_date || "date not recorded")}</p>`
+    : "<p>No current enrollment.</p>";
+  const open = d.open_items.length ? d.open_items.map((i) => `<span class="chip amber">${icon("alert")}${esc(i)}</span>`).join(" ") : `<span class="chip green">${icon("check")}None</span>`;
+  const recent = d.recent.length
+    ? `<ul class="results">${d.recent.map((r) => `<li class="result"><p><strong>${esc(r.type)}</strong> <span class="small">${esc(r.date || "date not recorded")}</span></p>`
+      + `${r.note ? `<p class="text">${esc(r.note)}</p>` : ""}</li>`).join("")}</ul>`
+    : "<p>No case notes or services are recorded.</p>";
+  return page(d.name || d.client_id, `
+    <p class="mono">${esc(d.client_id)}</p>
+    <div class="card details-card"><h2>About</h2><p>Date of birth ${esc(d.date_of_birth || "not recorded")}</p>
+      <p>Last contact ${esc(d.last_contact || "not recorded")}${d.quadrant ? `, ${esc(d.quadrant)} quadrant` : ""}</p></div>
+    <div class="card details-card"><h2>Current enrollment</h2>${enrollment}</div>
+    <div class="card details-card"><h2>Open items</h2><p>${open}</p></div>
+    <h2>Recent case notes and services</h2><p class="small">Newest first, at most ${esc(d.recent_limit)}.</p>
+    ${recent}
+    <p class="small">From HMIS, read only. Only records your project can see. This screen is not saved on this device, and opening it is recorded with the client ID only.</p>
+    <div class="actions"><a class="btn plain" href="#/queries/lookup">Look up someone else</a></div>`, DETAILS_BACK);
+}
+
+export function clientDetailsNotFound() {
+  return page("No client found", `<div class="banner info" role="status"><p>No client was found with this client ID.</p></div>
+    <div class="actions"><a class="btn plain" href="#/queries/lookup">Look up someone else</a></div>`, DETAILS_BACK);
+}
+
+export function clientDetailsOffline() {
+  return page("You are offline", `<div class="banner warn" role="status"><p>${esc(DETAILS_OFFLINE)}</p></div>${CAPTURE_BANNER}`, DETAILS_BACK);
 }
 
 export function queryResult(kind, out) {
@@ -563,7 +635,7 @@ export function queryResult(kind, out) {
   const r = out.result;
   const groupIcon = (g) => (g.label.startsWith("Past") ? icon("cross") : g.label.startsWith("Approaching") ? icon("alert") : "");
   const groups = r.groups.map((g) => `<h2 class="with-icon">${groupIcon(g)}${esc(g.label)} (${esc(g.rows.length)})</h2>${g.hint ? `<p class="small">${esc(g.hint)}</p>` : ""}`
-    + `<ul class="results">${g.rows.map(resultRow).join("")}</ul>`).join("");
+    + `<ul class="results">${g.rows.map((row) => resultRow(row, { details: kind === "lookup" })).join("")}</ul>`).join("");
   const tiles = r.tiles ? `<div class="tiles">
       <div class="tile red"><span class="tile-count">${esc(r.tiles.past)}</span><span class="tile-word">${icon("cross")}Past ${esc(r.tiles.days)} days</span></div>
       <div class="tile amber"><span class="tile-count">${esc(r.tiles.approaching)}</span><span class="tile-word">${icon("alert")}Approaching ${esc(r.tiles.days)} days</span></div>

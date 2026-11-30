@@ -33,6 +33,8 @@ RULES: list[tuple[str, str]] = [
     (r"Offline safety", "GW-2/GW-3/GW-4"),
     (r"last four SSN digits may be on the device, and shared devices", "GW-2/GW-4"),
     # Specific wordings that share a line with other items
+    (r"[Cc]lient [Dd]etails|minimal-replies rule|recent_limit|add-client-details|explicit, audited action", "GW-19"),
+    (r"audio may leave|audio leave|hosted provider|hosted speech|hosted, with|all three are set|base_url, model, and the key|[Dd]ictation|transcri", "GW-20"),
     (r"who needs them|Who needs them|email-demo routes", "GW-11"),
     (r"whether to show this|Whether to show that chip", "GW-7"),
     (r"without blocking|not blocking|should block", "GW-12"),

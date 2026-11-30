@@ -25,7 +25,16 @@ const SIGN_OUT_UNFINISHED = "This device is finishing the last sign-out. Please 
 const main = document.getElementById("main");
 const state = { user: null, csrf: null, flash: null, forms: {}, options: null, result: null, online: navigator.onLine,
   offlineView: false, rendering: false, queue: { uploading: 0, needsAttention: 0 }, checkUpdate: () => {},
-  setup: null, ssnLabel: null, finishing: false, current: null, pingTimer: null, offlineChecks: 0 };
+  setup: null, ssnLabel: null, finishing: false, current: null, pingTimer: null, offlineChecks: 0, demo: false, simulated: false };
+
+// Every request goes through here. Demo only: with "Simulate offline" on, every request fails as it
+// would with no connection, so the app behaves exactly as offline. The switch exists only when the
+// server says its demo mode is on; it simulates the connection and proves nothing about the network.
+const realFetch = window.fetch.bind(window);
+function net(url, options) {
+  if (state.simulated) return Promise.reject(new TypeError("Simulated offline (demo only)"));
+  return realFetch(url, options);
+}
 
 // Replaced by the server's values with the setup; used to expire notes when no one is signed in.
 const limits = { offline_write_hours: 12, queue_expiry_hours: 72, queue_warning_hours: 60 };
@@ -55,7 +64,7 @@ const sync = createSync({
 const flushSignOut = signOutGate({
   isPending: async () => Boolean(await device.getMeta("pending_sign_out")),
   clear: () => device.deleteMeta("pending_sign_out"),
-  post: () => fetch("/api/v1/auth/sign-out-device", { method: "POST", credentials: "same-origin" }),
+  post: () => net("/api/v1/auth/sign-out-device", { method: "POST", credentials: "same-origin" }),
 });
 
 const OUTCOMES = {
@@ -96,7 +105,7 @@ async function api(method, path, body) {
   }
   let res;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
+    res = await net(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
   } catch {
     setOnline(false);
     throw Object.assign(new Error("There is no connection. Nothing was sent, and nothing was saved."), { network: true });
@@ -119,7 +128,7 @@ async function api(method, path, body) {
 
 // The session the browser really has now: another tab may have replaced it. A fresh CSRF token comes with it.
 async function freshSession(owner) {
-  const res = await fetch("/api/v1/session", { credentials: "same-origin", headers: { Accept: "application/json" } });
+  const res = await net("/api/v1/session", { credentials: "same-origin", headers: { Accept: "application/json" } });
   if (!res.ok) return false;
   const me = await res.json();
   if (me.username !== owner) return false;
@@ -130,7 +139,7 @@ async function freshSession(owner) {
 // Send a sealed note, always with the key it was saved under. A status of 0 means the server could
 // not be reached, and the connection check then decides whether the device is really offline.
 async function sendSealed(row) {
-  const post = () => fetch("/api/v1/notes/sealed", { method: "POST", credentials: "same-origin",
+  const post = () => net("/api/v1/notes/sealed", { method: "POST", credentials: "same-origin",
     headers: { Accept: "application/json", "Content-Type": "application/json", "X-CSRF-Token": state.csrf, "Idempotency-Key": row.idempotency_key },
     body: JSON.stringify({ kind: row.kind, saved_at: row.saved_at, envelope: row.envelope }) });
   try {
@@ -219,6 +228,7 @@ function syncLine() {
 function setOnline(now) {
   if (state.online === now) return;
   state.online = now;
+  if (!now && dictation.recorder) discardDictation();
   state.offlineChecks = 0;
   armPing();
   syncLine();
@@ -259,13 +269,150 @@ async function checkDemoReset(epoch) {
 async function ping({ force = false } = {}) {
   if (!state.online && !force && !pings.allow()) return;  // a few a minute at most while offline
   try {
-    const res = await fetch("/api/v1/ping", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(5000) });
+    const res = await net("/api/v1/ping", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(5000) });
     setOnline(res.ok);
+    if (res.ok) showDemoSwitch(Boolean(res.headers.get("X-Demo-Epoch")));
     if (res.ok) await checkDemoReset(res.headers.get("X-Demo-Epoch"));
     if (res.ok && state.finishing && !state.rendering) render();
   } catch {
     setOnline(false);
   }
+}
+
+// Dictation (add-dictation). The clip is recorded with MediaRecorder and kept only in this page's memory,
+// then sent once and dropped: never saved to IndexedDB, never cached (the service worker never touches /api),
+// never logged. The answer is text, put into the note box for the worker to edit. Localhost and HTTPS only.
+const RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+const dictation = { state: "checking", seconds: 0, max: 120, message: null, available: null, recorder: null, stream: null, chunks: [], timer: null };
+
+function drawDictation() {
+  const area = document.getElementById("dictation");
+  if (!area) return;
+  const hadFocus = area.contains(document.activeElement);
+  area.outerHTML = screens.dictationPanel(dictation);
+  if (hadFocus) document.getElementById("dictate")?.focus();
+}
+
+function setDictation(next, extra = {}) {
+  Object.assign(dictation, { state: next, message: null }, extra);
+  drawDictation();
+}
+
+// The panel's starting state for a note screen just shown.
+async function readyDictation() {
+  if (!document.getElementById("dictation") || dictation.recorder) return;
+  if (!state.online) return setDictation("offline");
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !("MediaRecorder" in window)) {
+    return setDictation("unavailable", { message: "Dictation works only on a secure connection (HTTPS) in a browser with a microphone. You can type your note." });
+  }
+  if (dictation.available === null) {
+    try {
+      const status = await api("GET", "/api/v1/dictation");
+      dictation.available = status.available;
+      dictation.max = status.max_seconds;
+    } catch {
+      return setDictation(state.online ? "unavailable" : "offline");
+    }
+  }
+  if (!state.online) return setDictation("offline");
+  if (!dictation.available) return setDictation("unavailable", { message: "Dictation is not set up on this server. You can type your note." });
+  if (!["done", "failed", "denied"].includes(dictation.state)) setDictation("ready");
+  else drawDictation();
+}
+
+function releaseMicrophone() {
+  clearInterval(dictation.timer);
+  dictation.timer = null;
+  if (dictation.stream) for (const track of dictation.stream.getTracks()) track.stop();
+  dictation.stream = null;
+}
+
+// Leaving the screen, going offline, or signing out: stop and throw the clip away.
+function discardDictation() {
+  const recorder = dictation.recorder;
+  dictation.recorder = null;
+  dictation.chunks = [];
+  if (recorder && recorder.state !== "inactive") {
+    recorder.onstop = null;
+    recorder.stop();
+  }
+  releaseMicrophone();
+  dictation.state = "checking";
+}
+
+async function startDictation() {
+  if (!state.online) return setDictation("offline");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) return setDictation("denied");
+    return setDictation("failed", { message: "No microphone was found. Check that one is connected, or type your note." });
+  }
+  const type = RECORDING_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  Object.assign(dictation, { recorder, stream, chunks: [], seconds: 0 });
+  recorder.ondataavailable = (event) => { if (event.data.size) dictation.chunks.push(event.data); };
+  recorder.onstop = () => sendDictation(recorder.mimeType || type || "audio/webm");
+  recorder.start(1000);
+  setDictation("recording");
+  dictation.timer = setInterval(() => {
+    dictation.seconds += 1;
+    if (dictation.seconds >= dictation.max) return stopDictation();
+    const status = document.getElementById("dictation-status");
+    if (status) status.textContent = `Recording ${Math.floor(dictation.seconds / 60)}:${String(dictation.seconds % 60).padStart(2, "0")} of ${Math.floor(dictation.max / 60)}:${String(dictation.max % 60).padStart(2, "0")}. Press Stop recording when you are done.`;
+  }, 1000);
+}
+
+function stopDictation() {
+  const recorder = dictation.recorder;
+  releaseMicrophone();
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+}
+
+async function sendDictation(mimeType) {
+  const clip = new Blob(dictation.chunks, { type: mimeType });
+  dictation.chunks = [];
+  dictation.recorder = null;
+  if (!state.online) return setDictation("offline");
+  setDictation("transcribing");
+  let res;
+  try {
+    await flushSignOut();
+    res = await net("/api/v1/dictation", { method: "POST", credentials: "same-origin", body: clip,
+      headers: { Accept: "application/json", "Content-Type": mimeType.split(";")[0], "X-CSRF-Token": state.csrf || "" } });
+  } catch {
+    return setDictation(state.online ? "failed" : "offline", { message: "The recording could not be sent. Please try again when you have a connection, or type your note." });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    state.user = null;
+    return go("#/sign-in", { kind: "error", text: "Please sign in again." });
+  }
+  if (!res.ok) return setDictation("failed", { message: typeof data.detail === "string" ? data.detail : null });
+  const box = document.getElementById("note-text");
+  if (!box) return setDictation("ready");
+  box.value = box.value.trim() ? `${box.value.trimEnd()} ${data.text}` : data.text;
+  setDictation("done");
+  if (data.masked) main.insertAdjacentHTML("afterbegin", screens.flash({ kind: "error", text: MASKED_NOTICE }));
+  box.focus();
+}
+
+// Demo only: the "Simulate offline" switch. It is added to the page only when the server's demo mode is
+// on (the connection check then carries the demo marker), and is never in index.html.
+function showDemoSwitch(demo) {
+  if (!demo || state.demo) return;
+  state.demo = true;
+  document.querySelector(".top-inner").insertAdjacentHTML("beforeend", screens.demoSwitch(state.simulated));
+  document.getElementById("simulate-offline").addEventListener("click", toggleSimulated);
+}
+
+function toggleSimulated() {
+  state.simulated = !state.simulated;
+  document.getElementById("demo-switch").outerHTML = screens.demoSwitch(state.simulated);
+  document.getElementById("simulate-offline").addEventListener("click", toggleSimulated);
+  document.getElementById("simulate-offline").focus();
+  if (state.simulated) setOnline(false); else ping({ force: true });
 }
 
 // A screen left open when the connection goes keeps what is on it, but nothing on it can be sent.
@@ -401,14 +548,21 @@ async function showOffline(parts) {
   state.offlineView = true;
   if (state.user.role !== "worker") return show(screens.needsConnection({}));
   if (parts.length === 0) return show(screens.offlineHome({ user: state.user, device: await deviceView() }));
-  if (parts[0] === "new" || parts[0] === "update") return show(await noteScreen(parts[0], false));
+  if (parts[0] === "new" || parts[0] === "update") {
+    show(await noteScreen(parts[0], false));
+    return readyDictation();
+  }
   if (parts[0] === "queries" && !parts[1]) return show(screens.queriesHome({ options: state.options, online: false }));
   if (parts[0] === "queries" && screens.QUERY_KINDS[parts[1]]) return show(screens.queryForm(parts[1], { options: state.options, online: false }));
+  if (parts[0] === "clients") return show(screens.clientDetailsOffline());
   return show(screens.needsConnection({}));
 }
 
+// One screen at a time, in order: a screen asked for while another is still loading waits for it, so an
+// older screen can never replace a newer one (for example when the connection changes during a move).
 function render() {
-  state.current = renderGuarded();
+  const previous = state.current;
+  state.current = Promise.resolve(previous).catch(() => {}).then(renderGuarded);
   return state.current;
 }
 
@@ -489,7 +643,19 @@ async function renderScreen() {
       }
       return show(screens.queryForm(kind, { options: state.options, online: state.online, ...(state.forms.query || {}) }));
     }
-    if (parts[0] === "new" || parts[0] === "update") return show(await noteScreen(parts[0], true));
+    if (parts[0] === "new" || parts[0] === "update") {
+      show(await noteScreen(parts[0], true));
+      return readyDictation();
+    }
+    if (parts[0] === "clients" && parts[1]) {
+      // Shown once, never stored: not in state, not on the device, and the answer is no-store.
+      try {
+        return show(screens.clientDetails(await api("GET", `/api/v1/clients/${encodeURIComponent(parts[1])}/details`)));
+      } catch (err) {
+        if (err.status === 404) return show(screens.clientDetailsNotFound());
+        throw err;
+      }
+    }
     if ((parts[0] === "held" || parts[0] === "drafts") && parts[1]) await queue.opened(parts[1], state.user.username);
     if (parts[0] === "held" && parts[1]) {
       const held = await api("GET", `/api/v1/held/${encodeURIComponent(parts[1])}`);
@@ -603,6 +769,7 @@ async function uploadSaved() {
 // Delete everything this user has on the device at once, then end the server's session, now or at
 // the next connection. The cookie is HttpOnly, so the page cannot end it alone.
 async function signOut() {
+  discardDictation();
   await device.wipeUser(state.user.username);
   state.user = null;
   state.csrf = null;
@@ -654,6 +821,12 @@ main.addEventListener("click", (event) => {
       render();
     }
   });
+});
+
+main.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-dictate]");
+  if (!button || button.disabled) return;
+  if (button.dataset.dictate === "stop") stopDictation(); else startDictation();
 });
 
 main.addEventListener("input", (event) => {
@@ -717,11 +890,13 @@ document.getElementById("sign-out").addEventListener("click", async (event) => {
 
 window.addEventListener("hashchange", () => {
   state.ssnLabel = null;
+  discardDictation();
   if (!state.online) ping();
   render();
 });
 // What is typed never outlives the page.
 window.addEventListener("pagehide", () => {
+  discardDictation();
   for (const id of ["note-title", "note-text"]) {
     const field = document.getElementById(id);
     if (field) field.value = "";

@@ -74,6 +74,9 @@ ul, ol { margin: 6px 0; padding-left: 22px; }
 .app-name { font-weight: 800; font-size: 18px; margin: 0; }
 .top-row .btn { margin: 0 0 0 auto; }
 .who { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.demo-switch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.demo-switch .btn { margin: 0; }
+.demo-switch [aria-checked="true"] { border-color: var(--amber-ink); background: var(--amber-bg); color: var(--amber-ink); }
 .foot { color: var(--muted); font-size: 14px; padding-top: 10px; padding-bottom: 18px; }
 .back { margin: 6px 0 0; }
 .back a { display: inline-flex; align-items: center; min-height: 48px; }
@@ -181,6 +184,11 @@ summary { display: flex; align-items: center; min-height: 48px; font-weight: 700
 
 /* query results and the watchlist tiles */
 .result p { margin: 3px 0; }
+.details-card { margin: 12px 0; }
+.dictation { margin: 4px 0 10px; }
+.dictation .btn.mic { width: auto; min-width: 48px; margin: 6px 0; gap: 8px; }
+.dictation .btn.mic.recording { background: var(--red-ink); border-color: var(--red-ink); color: var(--on-primary); }
+.details-card h2 { margin-top: 0; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
 .tile { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--radius); font-weight: 700; }
 .tile.red { background: var(--red-bg); color: var(--red-ink); }

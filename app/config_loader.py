@@ -353,6 +353,38 @@ class ChannelSettings(_Strict):
     email: EmailChannelSettings
 
 
+class ClientDetailsSettings(_Strict):
+    """Client details after a lookup (add-client-details) [TBC with Goodwill and Horizon House]."""
+
+    recent_limit: int = Field(ge=1, le=25)  # the most recent case notes and services shown
+
+
+class DictationLocalSettings(_Strict):
+    model_size: Literal["base", "small"]
+    compute_type: Literal["int8", "float32"]
+    download_root: str | None = None
+    language: str | None = None
+
+
+class DictationHostedSettings(_Strict):
+    base_url: str | None = None  # off unless base_url, model, and the key are all set [TBC with Goodwill]
+    model: str | None = None
+    api_key_env: str = Field(min_length=1)
+    timeout_seconds: float = Field(gt=0)
+
+
+class DictationSettings(_Strict):
+    """Speech to text for notes (add-dictation)."""
+
+    provider: Literal["local", "hosted", "off"]
+    max_seconds: int = Field(ge=5, le=600)
+    max_bytes: int = Field(ge=10_000, le=50_000_000)
+    clips_per_window: PositiveInt
+    window_minutes: PositiveInt
+    local: DictationLocalSettings
+    hosted: DictationHostedSettings
+
+
 class DemoSettings(_Strict):
     # The parser-run, mapped-draft, and staged-record views show draft contents. Demo only
     # [TBC with Goodwill: who needs them].
@@ -368,6 +400,8 @@ class Settings(_Strict):
     hmis_base_url: str
     hmis_timeout_seconds: float = Field(gt=0)
     hmis_queries: HmisQueriesSettings
+    client_details: ClientDetailsSettings
+    dictation: DictationSettings
     updates: UpdatesSettings
     verification: VerificationSettings
     retention: RetentionSettings
@@ -424,6 +458,7 @@ class SharedSsnRules(_Strict):
     any_full_number: str
     possible_full_number: str  # web notes: an SSN word and seven or more digits in another grouping
     full_number_quality: str
+    digits_in_text: str  # client details: SSN digits in a case note, hidden before it is shown
 
 
 class Notice(_Strict):
@@ -546,7 +581,7 @@ class MappingsConfig(_Strict):
     @model_validator(mode="after")
     def _check(self) -> MappingsConfig:
         patterns = [self.sentence_split, self.shared.ssn.full_number, self.shared.ssn.any_full_number,
-                    self.shared.ssn.possible_full_number]
+                    self.shared.ssn.possible_full_number, self.shared.ssn.digits_in_text]
         patterns += self.shared.hmis_search + self.stub_contact_date + self.shared.not_asked.patterns
         for pattern in self.shared.not_asked.patterns:
             if "(?P<topic>" not in pattern:

@@ -37,6 +37,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -50,6 +51,9 @@ from parser.interface import QueryRequest
 from .core import IntakeCore, Outcome
 from .demo import load_scenarios
 from .demo_reset import CONFIRM_PHRASE, DemoResetRefused
+from .hmis_reader import ReadRefused
+from .dictation import AUDIO_TYPES, NOT_AVAILABLE, TOO_BIG, DictationFailed, DictationUnavailable, RateLimit, build_provider, transcribe
+from .dictation import FAILED as DICTATION_FAILED
 from .note import Note
 from .review import entry_ids, entry_summary, receipt_data, review_data, verification_data
 from .sealing import EnvelopeRefused, Sealer
@@ -169,8 +173,9 @@ class EmptyIn(_Body):
 
 
 def install(app: FastAPI, service: IntakeCore, users: UserDirectory, sealer: Sealer,
-            reset_everything: Callable[[], dict] | None = None) -> None:
-    """Add the /api/v1 routes to `app`. `reset_everything` is the web demo's reset, only when switched on."""
+            reset_everything: Callable[[], dict] | None = None, dictation_provider=None) -> None:
+    """Add the /api/v1 routes to `app`. `reset_everything` is the web demo's reset, only when switched on.
+    `dictation_provider` turns speech into text (default: from config; None when dictation cannot run)."""
     store, config = service.store, service.config
     app.state.users = users  # for the startup message: which password variables are not set (names only)
     web = config.settings.web
@@ -539,6 +544,72 @@ def install(app: FastAPI, service: IntakeCore, users: UserDirectory, sealer: Sea
     @router.post("/queries/no-contact")
     def no_contact(body: NoContactIn, user: User = writes_as_worker) -> dict:
         return fixed(user, "no_contact", quadrant=body.quadrant)
+
+    # Dictation (add-dictation): workers only, with the session's CSRF token, rate limited, at most
+    # `dictation.max_seconds` and `dictation.max_bytes`. The audio stays in memory and is dropped after the
+    # request: never stored, logged, audited, or cached. The answer is the transcript text only (no-store),
+    # after the same SSN masking and refusal as typed text. The audit keeps seconds and characters only.
+
+    dictate = config.settings.dictation
+    speech = None if dictation_provider is False else dictation_provider if dictation_provider is not None else build_provider(config)
+    clips = RateLimit(dictate.clips_per_window, dictate.window_minutes * 60)
+
+    @router.get("/dictation")
+    def dictation_status(user: User = reads_as_worker) -> dict:
+        return {"available": speech is not None, "max_seconds": dictate.max_seconds}
+
+    @router.post("/dictation")
+    async def dictation(request: Request, user: User = writes_as_worker) -> dict:
+        if speech is None:
+            raise HTTPException(status_code=503, detail=NOT_AVAILABLE)
+        kind = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if kind not in AUDIO_TYPES:
+            raise HTTPException(status_code=415, detail="Please send the recording as audio.")
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > dictate.max_bytes:
+            raise HTTPException(status_code=413, detail=TOO_BIG)
+        wait = clips.take(user.username)
+        if wait is not None:
+            raise HTTPException(status_code=429, detail="Too many recordings in a short time. Please wait a moment, or type your note.",
+                                headers={"Retry-After": str(int(wait))})
+        audio = bytearray()
+        async for chunk in request.stream():
+            audio += chunk
+            if len(audio) > dictate.max_bytes:
+                audio.clear()
+                raise HTTPException(status_code=413, detail=TOO_BIG)
+        if not audio:
+            raise HTTPException(status_code=400, detail="The recording was empty. Please try again, or type your note.")
+        ref = store.next_id("DIC")
+        try:
+            out = await run_in_threadpool(transcribe, speech, bytes(audio), kind, config)
+        except DictationUnavailable:
+            raise HTTPException(status_code=503, detail=NOT_AVAILABLE) from None
+        except DictationFailed:
+            store.audit(ref, "dictation", service.clock(), user.username, seconds=None, characters=0)
+            raise HTTPException(status_code=422, detail=DICTATION_FAILED) from None
+        finally:
+            audio.clear()
+        store.audit(ref, "dictation", service.clock(), user.username, seconds=out.seconds, characters=len(out.text or ""))
+        if out.text is None:
+            raise HTTPException(status_code=422, detail=out.message)
+        return {"text": out.text, "masked": out.masked}
+
+    # Client details after a lookup (add-client-details): workers only, read-only, audited with the client ID
+    # only. A record the worker's project cannot see answers exactly like one that does not exist. Every /api
+    # answer is no-store; nothing from here is kept on the device.
+
+    @router.get("/clients/{client_id}/details")
+    def client_details(client_id: str, user: User = reads_as_worker) -> dict:
+        from .client_details import NOT_FOUND
+
+        try:
+            found = service.client_details(client_id[:40], worker_of(user))
+        except ReadRefused:
+            raise HTTPException(status_code=503, detail="HMIS could not be read right now. Please try again later.") from None
+        if found is None:
+            raise HTTPException(status_code=404, detail=NOT_FOUND)
+        return found
 
     # The web demo's reset, only when switched on. Guarded like the email demo's: this machine's mock HMIS only.
 

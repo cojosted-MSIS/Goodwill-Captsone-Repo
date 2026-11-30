@@ -13,6 +13,12 @@
 # Each client gets one program enrollment from the day the record was entered (entered_days_ago,
 # default 365), exited when exited_days_ago is given. services sets the last service type shown on
 # a same-name verification card (an option from config/fields.yaml).
+#
+# Client details (add-client-details): case_notes are synthetic notes, each with days_ago and text, shown on
+# the Client details screen with the services, newest first. Jordan Sample has more than the screen's limit,
+# so the limit shows. The seeded enrollment's project is default_project_id unless a client gives project_id.
+
+default_project_id: PRJ-SO-DEMO
 
 clients:
   - id: HMIS-C-000101
@@ -23,6 +29,20 @@ clients:
     contacts: [{days_ago: 3, quadrant: sw}, {days_ago: 17, quadrant: sw}]
     id_documents: [{doc_type: state_id, status: requested, days_ago: 10}]
     housing_assessments: [{status: scheduled, days_ago: -5}]
+    services:
+      - {days_ago: 3, service_type: basic_needs, quadrant: sw}
+      - {days_ago: 17, service_type: id_document_help, quadrant: sw}
+      - {days_ago: 31, service_type: transportation, quadrant: sw}
+      - {days_ago: 45, service_type: housing_navigation, quadrant: sw}
+      - {days_ago: 74, service_type: outreach_contact, quadrant: sw}
+    case_notes:
+      - {days_ago: 3, text: "Checked in near the library. Gave water and a hygiene kit. Asked about the state ID appointment."}
+      - {days_ago: 10, text: "Started the state ID request with Jordan. Needs a birth record from the county office."}
+      - {days_ago: 17, text: "Talked about the housing assessment next week. Jordan wants a ground floor unit."}
+      - {days_ago: 24, text: "Brief contact. Jordan said things are about the same. No new needs."}
+      - {days_ago: 38, text: "Gave a bus pass for the clinic visit on Tuesday."}
+      - {days_ago: 52, text: "Jordan asked about storage for belongings. Shared the day center hours."}
+      - {days_ago: 66, text: "First conversation this season. Jordan agreed to a follow up visit."}
   - id: HMIS-C-000102
     first_name: Casey
     last_name: Example
@@ -30,6 +50,9 @@ clients:
     ssn_last4: "3302"
     contacts: [{days_ago: 12, quadrant: sw}]
     id_documents: [{doc_type: birth_certificate, status: received, days_ago: 4}]
+    case_notes:
+      - {days_ago: 12, text: "Casey picked up the birth certificate copy. Talked about next steps for housing."}
+      - {days_ago: 40, text: "Met Casey at the bus shelter. Gave a blanket and water."}
     housing_assessments: [{status: completed, days_ago: 20}]
   - id: HMIS-C-000103
     first_name: Morgan
@@ -87,6 +110,8 @@ clients:
     date_of_birth: 1993-08-21
     visible_to: other_program
     contacts: [{days_ago: 5, quadrant: sw}]
+    case_notes:
+      - {days_ago: 5, text: "Hidden record: this note belongs to another program and is never shown."}
   - id: HMIS-C-000112
     first_name: Lee
     last_name: Demo

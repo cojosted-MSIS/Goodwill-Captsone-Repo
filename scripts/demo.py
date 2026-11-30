@@ -4,8 +4,9 @@ The default is the web application: a fresh mock HMIS and app, and Scenarios A t
 web app (scripts/demo_web.py), including F, offline capture. It needs a sealing key and demo
 passwords in .env, and stops and says so if they are missing. At each pause: Enter goes on,
 R resets the demo (server and device), S skips the optional step, K stops or starts the app
-server, and Ctrl+C stops everything. With --auto, a real Chrome window does Scenario F; pass
---offline-method to choose how it goes offline.
+server, and Ctrl+C stops everything. The screens open in Google Chrome (or Microsoft Edge if Chrome
+is not installed), named in the script, never in an embedded browser. With --auto, a real Chrome
+window does Scenario F; pass --offline-method to choose how it goes offline.
 
 python scripts/demo.py --email-channel runs the email demo below instead.
 
@@ -55,6 +56,30 @@ from app.demo import load_scenarios
 
 BROWSERS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "/usr/bin/google-chrome", "/usr/bin/chromium")
+
+
+def find_browser(explicit: str | None = None) -> str | None:
+    """Chrome first, then Edge: a real browser with DevTools, not the system default, which may be anything."""
+    if explicit:
+        return explicit
+    return next((p for p in (*BROWSERS, shutil.which("chrome"), shutil.which("google-chrome"), shutil.which("msedge")) if p and Path(p).exists()), None)
+
+
+def browser_name(path: str | None) -> str:
+    low = (path or "").lower()
+    if "edge" in low:
+        return demo_web.EDGE
+    if "chrom" in low:
+        return demo_web.CHROME
+    return "your default browser"
+
+
+def opener(path: str | None) -> Callable[[str], None]:
+    """Opens a screen in the named browser, as a new tab of its window, or in the default browser if none was found."""
+    if path:
+        browser = webbrowser.BackgroundBrowser(path)
+        return lambda url: browser.open(url)
+    return lambda url: webbrowser.open(url)
 
 
 class Restart(Exception):
@@ -320,9 +345,9 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--auto", type=float, metavar="SECONDS", help="advance every N seconds instead of waiting for Enter")
     ap.add_argument("--skip-duplicate", action="store_true", help="leave out the optional duplicate step")
     ap.add_argument("--skip-offline", action="store_true", help="web demo: leave out Scenario F")
-    ap.add_argument("--offline-method", choices=["server", "devtools"], default="server",
-                    help="web demo with --auto: stop the app server, or switch the browser's network off")
-    ap.add_argument("--browser", help="web demo with --auto: path to Chrome or Edge (found automatically if omitted)")
+    ap.add_argument("--offline-method", choices=["server", "devtools", "simulate"], default="server",
+                    help="web demo with --auto: stop the app server, switch the browser's network off, or press the demo-only Simulate offline switch")
+    ap.add_argument("--browser", help="path to Chrome or Edge, for the screens and for --auto (found automatically if omitted)")
     ap.add_argument("--no-browser", action="store_true", help="print the screens instead of opening them")
     ap.add_argument("--exit", action="store_true", help="stop the servers after the last step")
     ap.add_argument("--parser", choices=["rule_stub", "reallms"], default="rule_stub")
@@ -371,7 +396,7 @@ def signed_in(base: str, env, username: str) -> httpx.Client:
 
 def find_tools(args: argparse.Namespace) -> tuple[str, str]:
     node = shutil.which("node") or next((p for p in (r"C:\Program Files\nodejs\node.exe", "/usr/local/bin/node", "/usr/bin/node") if Path(p).exists()), None)
-    browser = args.browser or next((p for p in (*BROWSERS, shutil.which("chrome"), shutil.which("google-chrome")) if p and Path(p).exists()), None)
+    browser = find_browser(args.browser)
     if not node or not browser:
         sys.exit("--auto drives a real browser for Scenario F, so it needs Node.js and Chrome or Edge. Install them, pass --browser, or add --skip-offline.")
     return node, browser
@@ -386,10 +411,12 @@ def run_web(args: argparse.Namespace) -> None:
     db = Path(tempfile.mkdtemp(prefix="web-demo-db-")) / "intake.db"  # a file, so the app server can stop and start
     with fresh_servers(args.port, parser=args.parser, model=args.model, email_channel=False, db=str(db), demo_reset=True) as servers:
         base = servers.app_url
+        screen_browser = find_browser(args.browser)
+        open_page = opener(screen_browser)
 
         def show(page: str) -> None:
             if not args.no_browser:
-                webbrowser.open(base + page)
+                open_page(base + page)
 
         def toggle() -> str:
             if servers.app_running():
@@ -399,13 +426,15 @@ def run_web(args: argparse.Namespace) -> None:
             return "App server started. Click My notes in the app so it checks right away."
 
         print(f"Web app: {base}/app/   Sign in as j.alvarez with the password you set in .env.")
+        print(f"The screens open in {browser_name(screen_browser)}. Use that window for the whole demo; Scenario F needs its DevTools or the K key.")
         print("Synthetic data only. Mock HMIS: writes through entry operations only; reads only through fixed read-only queries.")
         device = (demo_web.HeadlessDevice(tools[0], {"browser": tools[1], "base": base, "username": demo_web.WORKER, "password": env["DEMO_PASSWORD_J_ALVAREZ"],
                                                      "headless": args.no_browser}, print, servers, args.offline_method)
                   if tools else demo_web.PresenterDevice())
         walk = demo_web.WebWalkthrough(sign_in=lambda user: signed_in(base, env, user), scenarios=load_scenarios(load_config()), today=date.today(), device=device,
                                        show=show, pause=make_pause(args, "   Enter: next   R: reset   S: skip   K: stop or start the app server   "),
-                                       skip_duplicate=args.skip_duplicate, skip_offline=args.skip_offline, toggle_server=toggle, ensure_server=servers.start_app)
+                                       skip_duplicate=args.skip_duplicate, skip_offline=args.skip_offline, toggle_server=toggle, ensure_server=servers.start_app,
+                                       browser=browser_name(screen_browser))
         try:
             refs = walk.run()
         except RuntimeError as exc:
@@ -421,10 +450,11 @@ def run_web(args: argparse.Namespace) -> None:
 def run_email(args: argparse.Namespace) -> None:
     with fresh_servers(args.port, parser=args.parser, model=args.model) as servers:
         base = servers.app_url
+        open_page = opener(find_browser(args.browser))
 
         def show(page: str) -> None:
             if not args.no_browser:
-                webbrowser.open(base + page)
+                open_page(base + page)
 
         print(f"Phone screens: {base}/ui/    Staff screens: {base}/ui/staff.html")
         print("Synthetic data only. Mock HMIS: writes through entry operations only; reads only through fixed read-only queries.")

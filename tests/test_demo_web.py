@@ -82,7 +82,7 @@ class FakeDevice:
         return "Device: test."
 
 
-def walk(web: Web, typed=(), *, toggle=None, skip_duplicate=True):
+def walk(web: Web, typed=(), *, toggle=None, skip_duplicate=True, browser=demo_web.CHROME):
     said, shown, pauses = [], [], []
     keys = list(typed)
 
@@ -92,7 +92,8 @@ def walk(web: Web, typed=(), *, toggle=None, skip_duplicate=True):
 
     device = FakeDevice(web.as_user("j.alvarez"))
     w = demo_web.WebWalkthrough(sign_in=web.as_user, scenarios=load_scenarios(CONFIG), today=SEED_TODAY, device=device, say=said.append,
-                                show=shown.append, pause=pause, skip_duplicate=skip_duplicate, toggle_server=toggle, sleep=lambda s: None, poll_seconds=1)
+                                show=shown.append, pause=pause, skip_duplicate=skip_duplicate, toggle_server=toggle, sleep=lambda s: None, poll_seconds=1,
+                                browser=browser)
     refs = w.run()
     return w, refs, "\n".join(said), shown, pauses, device
 
@@ -183,14 +184,59 @@ def test_the_script_gives_the_exact_devtools_clicks():
         assert phrase in text
 
 
+def test_the_script_names_the_browser_it_opened():
+    for name in (demo_web.CHROME, demo_web.EDGE):
+        assert f"Use {name}" in "\n".join(demo_web.offline_ways(name))
+        assert name in "\n".join(demo_web.online_ways(name))
+
+
+def test_the_script_gives_every_way_to_open_devtools():
+    for name in (demo_web.CHROME, demo_web.EDGE):
+        text = "\n".join(demo_web.offline_ways(name))
+        for phrase in ("F12", "Fn+F12", "Ctrl+Shift+I", "More tools > Developer tools", "click inside the Outreach notes page"):
+            assert phrase in text, (name, phrase)
+    assert "Customize and control Google Chrome" in "\n".join(demo_web.offline_ways(demo_web.CHROME))
+    assert "Settings and more" in "\n".join(demo_web.offline_ways(demo_web.EDGE))
+    assert "Open DevTools" in "\n".join(demo_web.offline_ways(demo_web.EDGE))
+
+
+def test_the_script_says_how_to_check_the_header_shows_offline():
+    text = "\n".join(demo_web.OFFLINE_WAYS)
+    assert text.count("the status line") >= 3 and "says Offline" in text
+
+
+def test_the_script_says_when_to_use_the_k_key():
+    text = "\n".join(demo_web.OFFLINE_WAYS)
+    assert "The K key, the reliable fallback" in text and "Use it when DevTools will not open" in text and "Use way 2 whenever way 1 does not work" in text
+
+
+def test_the_script_is_honest_that_the_switch_only_simulates():
+    text = "\n".join(demo_web.OFFLINE_WAYS)
+    assert "Demo only" in text and "only simulates the connection" in text and "Ways 1 and 2 are the real tests" in text
+
+
 def test_the_script_says_how_to_come_back():
     text = "\n".join(demo_web.ONLINE_WAYS)
-    assert "No throttling" in text and "K" in text
+    assert "No throttling" in text and "K" in text and "Simulate offline" in text and "says Online" in text
 
 
 def test_the_script_says_which_way_to_prefer_on_windows():
     text = "\n".join(demo_web.OFFLINE_WAYS)
     assert "Windows" in text and "Prefer" in text and "Wi-Fi" in text
+
+
+def test_the_demo_opens_a_real_browser_not_the_default(tmp_path):
+    chrome_exe = tmp_path / "Google" / "Chrome" / "chrome.exe"
+    edge_exe = tmp_path / "Microsoft" / "Edge" / "msedge.exe"
+    assert demo.browser_name(str(chrome_exe)) == demo_web.CHROME and demo.browser_name(str(edge_exe)) == demo_web.EDGE
+    assert demo.browser_name(None) == "your default browser"
+    assert demo.find_browser(str(edge_exe)) == str(edge_exe)
+    assert demo.BROWSERS[0].endswith("chrome.exe") and any(p.endswith("msedge.exe") for p in demo.BROWSERS)
+
+
+def test_the_walkthrough_names_the_browser_in_scenario_f(demo_app):
+    _, _, text, _, _, _ = walk(demo_app, browser=demo_web.EDGE)
+    assert "Use Microsoft Edge" in text and "Settings and more" in text
 
 
 def test_the_presenter_gets_the_note_to_paste():
@@ -371,7 +417,7 @@ def ports_free() -> bool:
         return s.connect_ex(("127.0.0.1", 8765)) != 0
 
 
-@pytest.fixture(scope="module", params=["server", "devtools"])
+@pytest.fixture(scope="module", params=["server", "devtools", "simulate"])
 def real_run(request):
     if not ports_free():
         pytest.skip("port 8765 is in use")
@@ -412,3 +458,21 @@ def test_the_email_demo_still_runs():
                          capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(SCRIPTS), timeout=200, check=False)
     assert run.returncode == 0, run.stdout[-1500:]
     assert sum(1 for line in run.stdout.splitlines() if line.startswith("Step")) == 20
+
+
+def test_e4_opens_client_details_for_the_looked_up_client(demo_app):
+    _, refs, text, shown, _, _ = walk(demo_app)
+    assert refs["E4"] == "HMIS-C-000101" and "/app/#/clients/HMIS-C-000101" in shown
+    assert "E4. Client details after a lookup" in text and "Never an SSN" in text and "client ID only" in text
+
+
+def test_g_gives_the_words_to_say_and_typed_fallback_text(demo_app):
+    _, _, text, shown, _, _ = walk(demo_app)
+    assert "SCENARIO G" in text and demo_web.G_SPOKEN in text and demo_web.G_TYPED in text and "/app/#/update" in shown
+    assert "can mishear" in text and "never kept" in text
+
+
+def test_g_names_the_microphone_prompt_for_each_browser(demo_app):
+    _, _, text, _, _, _ = walk(demo_app)
+    assert "Use your microphones" in text and "Allow while visiting the site" in text and "Edge" in text and "set Microphone to Allow" in text
+    assert "made-up neighbor" in text
