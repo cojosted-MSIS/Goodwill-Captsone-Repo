@@ -59,7 +59,15 @@ Then open `.env` and set `LLM_API_KEY` to your key. `LLM_BASE_URL` and `LLM_MODE
 pytest
 ```
 
-About 1,500 tests. They use the rule-based stub, so they need no network or key. The browser tests drive real headless Chrome against a real app server that they stop and start, and are skipped if Chrome or Node.js is missing. One live REALLMS test runs only when `LLM_API_KEY` is set.
+About 1,700 tests. They use the rule-based stub, so they need no network or key. The browser tests drive real headless Chrome against a real app server that they stop and start, and are skipped if Chrome or Node.js is missing. The dictation tests that use the real speech model are skipped unless `pip install -e .[dictation]` was run.
+
+The live REALLMS test calls an external service whose answers vary, so the normal run leaves it out. Run it on purpose (it needs `LLM_API_KEY`):
+
+```bash
+pytest -m live_reallms
+```
+
+**Hosted demo:** `docs/DEPLOY.md` explains how to run the demo as one Render web service (`scripts/serve_hosted.py`), with the steps in Render's dashboard, a checklist before publishing, and how to take it down. `docs/DEMO_SHEET.md` is a one-page guide for reviewers.
 
 To check the specs (needs Node.js and `npm install -g @fission-ai/openspec`):
 

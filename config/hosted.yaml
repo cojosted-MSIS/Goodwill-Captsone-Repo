@@ -1,0 +1,24 @@
+# The hosted demo on Render (docs/DEPLOY.md). Read only by scripts/serve_hosted.py, on top of settings.yaml.
+# Only settings may change here. No secret values belong in this file: keys and passwords come from Render's
+# environment variables. Synthetic data only.
+settings:
+  hmis_queries:
+    database: data/hosted_mock_hmis.db   # its own file: a hosted run never touches the local demo's data
+  parser: rule_stub              # the rule-based stub: no language model and no key on the host
+  channels:
+    email:
+      enabled: false
+  dictation:
+    provider: "off"              # one setting turns it on ("local"), after adding faster-whisper to the build (docs/DEPLOY.md)
+  demo:
+    draft_content_views: false
+    web_reset: false             # no reset route on the host: a restart resets the demo
+    simulate_offline_switch: true
+  retention:
+    mode: demo
+  web:
+    cookie_secure: true          # Render serves HTTPS only
+    proxy:
+      trust_forwarded: true      # only here: Render's proxy is the only way in
+      client_address_header: x-forwarded-for
+      client_address_from_right: 1

@@ -271,7 +271,7 @@ async function ping({ force = false } = {}) {
   try {
     const res = await net("/api/v1/ping", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(5000) });
     setOnline(res.ok);
-    if (res.ok) showDemoSwitch(Boolean(res.headers.get("X-Demo-Epoch")));
+    if (res.ok) showDemoSwitch(Boolean(res.headers.get("X-Demo-Switch")));
     if (res.ok) await checkDemoReset(res.headers.get("X-Demo-Epoch"));
     if (res.ok && state.finishing && !state.rendering) render();
   } catch {

@@ -1,0 +1,24 @@
+# Optional Render blueprint for the hosted demo (docs/DEPLOY.md). No secret values are in this file:
+# every key and password is marked sync: false, so Render asks for it when the service is created.
+services:
+  - type: web
+    name: outreach-notes-demo
+    runtime: python
+    region: ohio
+    plan: free
+    branch: deploy-demo
+    autoDeploy: false
+    buildCommand: pip install -r requirements-hosted.txt
+    startCommand: python scripts/serve_hosted.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.14"
+      - key: INTAKE_SEAL_PRIVATE_KEYS
+        sync: false
+      - key: DEMO_PASSWORD_J_ALVAREZ
+        sync: false
+      - key: DEMO_PASSWORD_SUPERVISOR
+        sync: false
+      - key: DEMO_PASSWORD_STAFF
+        sync: false

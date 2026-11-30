@@ -310,6 +310,17 @@ class RetentionSettings(_Strict):
     match_key_env: str = Field(min_length=1)
 
 
+class ProxySettings(_Strict):
+    """Trust a reverse proxy's forwarded headers (hosted demo). Off by default: then the app uses the address
+    that really connected and never reads X-Forwarded-For or X-Forwarded-Proto."""
+
+    trust_forwarded: bool = False
+    client_address_header: str = "x-forwarded-for"
+    # Which entry of that header is the client, counted from the right. The rightmost entry is the one the
+    # trusted proxy added itself; entries to its left may have been written by the client.
+    client_address_from_right: int = Field(default=1, ge=1, le=5)
+
+
 class SignInSettings(_Strict):
     max_failures: PositiveInt
     window_minutes: PositiveInt
@@ -331,6 +342,7 @@ class WebSettings(_Strict):
     device_queue_hours: PositiveInt  # a note not uploaded within this is deleted from the device
     device_queue_warning_hours: PositiveInt  # the note shows a warning from this age
     device_clock_skew_minutes: PositiveInt  # how far a device's clock may differ from the server's
+    proxy: ProxySettings = ProxySettings()
 
     @model_validator(mode="after")
     def _check(self) -> WebSettings:
@@ -390,6 +402,9 @@ class DemoSettings(_Strict):
     # [TBC with Goodwill: who needs them].
     draft_content_views: bool
     web_reset: bool  # the web demo's reset route and device wipe. Never on in production
+    # The Demo only "Simulate offline" switch, and the demo marker that lets a device clear an earlier demo.
+    # Never on in production. --demo-reset turns it on with the reset; the hosted demo turns on only this.
+    simulate_offline_switch: bool = False
 
 
 class Settings(_Strict):
@@ -774,15 +789,27 @@ def with_draft_content_views(config: AppConfig, enabled: bool) -> AppConfig:
 
 
 def with_web_reset(config: AppConfig, enabled: bool) -> AppConfig:
-    """A copy of `config` with the web demo's reset switched on or off."""
-    demo = config.settings.demo.model_copy(update={"web_reset": enabled})
+    """A copy of `config` with the web demo's reset, and with it the Simulate offline switch, on or off."""
+    demo = config.settings.demo.model_copy(update={"web_reset": enabled, "simulate_offline_switch": enabled})
     return config.model_copy(update={"settings": config.settings.model_copy(update={"demo": demo})})
 
 
-def load_config(directory: Path | str | None = None) -> AppConfig:
-    """Load every configuration file and check that they agree with each other."""
+def _merge(base: Any, over: Any) -> Any:
+    if isinstance(base, dict) and isinstance(over, dict):
+        return {**base, **{k: _merge(base.get(k), v) for k, v in over.items()}}
+    return over
+
+
+def load_config(directory: Path | str | None = None, overlay: Path | str | None = None) -> AppConfig:
+    """Load every configuration file and check that they agree with each other. `overlay` is a YAML file whose
+    `settings:` values replace those in settings.yaml (the hosted demo's config/hosted.yaml); nothing else."""
     base = Path(directory) if directory is not None else config_dir()
     raw = {key: read_yaml(base / name) for key, name in _FILES.items()}
+    if overlay is not None:
+        extra = read_yaml(Path(overlay)) or {}
+        if set(extra) - {"settings"}:
+            raise ConfigError(f"{Path(overlay).name} may only change settings, not {sorted(set(extra) - {'settings'})}")
+        raw["settings"] = _merge(raw["settings"], extra.get("settings") or {})
     try:
         return AppConfig.model_validate(raw)
     except ValidationError as exc:

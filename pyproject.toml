@@ -31,3 +31,6 @@ include = ["app*", "mock_hmis*", "parser*", "ui*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# The live REALLMS test calls an external service, so it runs only when asked for: pytest -m live_reallms
+addopts = "-m 'not live_reallms'"
+markers = ["live_reallms: calls the external REALLMS service (run with: pytest -m live_reallms)"]

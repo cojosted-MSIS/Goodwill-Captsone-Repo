@@ -1,4 +1,5 @@
-"""Optional live test against REALLMS. Skipped unless LLM_API_KEY is set (in the environment or .env).
+"""Optional live test against REALLMS (an IU-only demo service). Not part of the normal test run: it calls an
+external model whose answers vary. Run it on purpose with: pytest -m live_reallms (it also needs LLM_API_KEY).
 
 Sends one synthetic sample email to the configured model.
 """
@@ -15,7 +16,7 @@ from parser.factory import API_KEY_ENV, build_reallms_parser, load_env
 
 load_env()
 
-pytestmark = pytest.mark.skipif(not os.environ.get(API_KEY_ENV), reason=f"{API_KEY_ENV} is not set")
+pytestmark = [pytest.mark.live_reallms, pytest.mark.skipif(not os.environ.get(API_KEY_ENV), reason=f"{API_KEY_ENV} is not set")]
 
 
 def test_live_reallms_parses_the_clean_sample(sample_emails):

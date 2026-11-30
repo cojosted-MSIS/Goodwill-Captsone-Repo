@@ -20,10 +20,13 @@ export async function until(check, label, tries = 400, gap = 50) {
 // The real app server: a separate process, so "offline" can mean it is actually gone.
 export class App {
   constructor(plan) { this.plan = plan; this.base = `http://127.0.0.1:${plan.port}`; }
+  // plan.entry "hosted" runs the hosted demo's real start command (scripts/serve_hosted.py) on plan.port.
   async start(salt = "first-build") {
     const log = openSync(this.plan.log, "a");
-    this.proc = spawn(this.plan.python, ["-m", "app", "--port", String(this.plan.port), "--db", this.plan.db, ...(this.plan.app_args || [])], {
-      cwd: this.plan.root, stdio: ["ignore", log, log], env: { ...process.env, ...this.plan.env, INTAKE_SHELL_SALT: salt },
+    const args = this.plan.entry === "hosted" ? ["scripts/serve_hosted.py"]
+      : ["-m", "app", "--port", String(this.plan.port), "--db", this.plan.db, ...(this.plan.app_args || [])];
+    this.proc = spawn(this.plan.python, args, {
+      cwd: this.plan.root, stdio: ["ignore", log, log], env: { ...process.env, ...this.plan.env, INTAKE_SHELL_SALT: salt, PORT: String(this.plan.port) },
     });
     await until(async () => (await fetch(`${this.base}/api/v1/ping`)).ok, "the app server to start");
   }

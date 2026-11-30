@@ -26,8 +26,13 @@ MODEL_ENV = "LLM_MODEL"
 __all__ = ["ALLOW_NOT_RECOMMENDED_ENV", "API_KEY_ENV", "BASE_URL_ENV", "MODEL_ENV", "ParserStartupError", "build_parser", "build_reallms_parser", "load_env"]
 
 
+NO_DOTENV_ENV = "INTAKE_NO_DOTENV"  # set by the hosted entry point: the host's environment is the only source
+
+
 def load_env() -> None:
-    """Load .env without overriding variables already set in the environment."""
+    """Load .env without overriding variables already set in the environment. Never with INTAKE_NO_DOTENV=1."""
+    if os.environ.get(NO_DOTENV_ENV) == "1":
+        return
     load_dotenv(ENV_FILE, override=False)
 
 

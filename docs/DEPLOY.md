@@ -1,138 +1,177 @@
-# Hosted demo on Render: plan
+# Hosted demo on Render
 
-> **Status: plan approved on Nov 30, 2026, with the decisions below. Being built.** Once approved, this file becomes the deployment guide, with the exact Render steps, the checklist, and how to take the demo down.
+One Render **web service** runs the whole demo: the outreach app (public) and the mock HMIS (private, on the same machine). **Synthetic data only.** This is a demo, not a production setup: production hosting, sign-in, and keys are open questions for Goodwill IT (IT-1 to IT-6 in `docs/QUESTIONS.md`).
 
-One Render **web service** runs the whole demo: the outreach app (public) and the mock HMIS (private, on the same machine). Synthetic data only. Nothing here is a production setup: production hosting, sign-in, and keys are open questions for Goodwill IT (IT-1 to IT-6 in `docs/QUESTIONS.md`).
+Contents: [how it works](#how-it-works) · [before you publish](#before-you-publish-checklist) · [set it up in Render](#set-it-up-in-render-step-by-step) · [check it after deploying](#check-it-after-deploying) · [dictation on the host](#dictation-on-the-host) · [rotate, revoke, and take it down](#after-the-demo-rotate-revoke-and-take-it-down) · [test it locally like production](#test-it-locally-like-production) · [decisions](#decisions-approved-nov-30-2026)
 
-## 1. One service, two processes, one public port
+## How it works
 
-A new entry point, `scripts/serve_hosted.py`, is the Render start command. It:
+**One service, two processes.** The start command, `python scripts/serve_hosted.py`:
 
-1. Checks the environment and **refuses to start** if the sealing key or a required demo password is missing, naming the variable, never printing a value.
-2. Starts the **mock HMIS** as a child process on **127.0.0.1:8765** only. It is never bound to `0.0.0.0`, so the public internet cannot reach it. Render exposes only the port in `PORT`.
-3. Starts the **app** in the same process as the script, on **0.0.0.0:$PORT** (Render sets `PORT`; locally the default is 10000).
-4. Stops the mock HMIS when the app stops, and stops the app if the mock HMIS dies, so Render restarts the whole service rather than leaving half of it running.
+1. Checks the environment and **refuses to start** if the sealing key or a required password is missing or invalid, or if a language model setting is present. It names the variable and never prints a value. It never reads `.env`.
+2. Starts the **mock HMIS** as a child process on **127.0.0.1:8765 only**. The public internet cannot reach it: Render exposes only `PORT`. Its admin routes (failure switch, reset) are off. It uses its own file, `data/hosted_mock_hmis.db` (git-ignored), so running the hosted demo locally never changes the local demo's data.
+3. Runs the **app** on **0.0.0.0:$PORT**. Render sets `PORT`; locally the default is 10000.
+4. If the mock HMIS dies, the app stops, and Render restarts the whole service. If the app is killed, the mock HMIS exits too: it watches its parent.
 
-The app reads the mock HMIS's SQLite file through its read-only connection (`hmis_queries.database`), so both must run on the same machine. One service guarantees that.
+**One process, one instance.** Sessions, sign-in lockout counts, the dictation rate limit, and Idempotency-Key waits are in memory. So the service runs one worker on one instance (the Free instance never scales). A restart signs everyone out.
 
-## 2. A single process and a single instance
+**A fresh demo at every start.** The mock HMIS reloads `sample-data/hmis_seed.yaml`, and the app starts with a new, empty database. A new demo marker comes with it, so a phone or laptop that used the demo before clears what it saved the next time it connects. A restart, a redeploy, or the Free instance waking up after sleeping **always resets the demo**.
 
-Sessions, sign-in lockout counts, the dictation rate limit, and Idempotency-Key waits live in memory, in one process (IT-3). So:
+**Health check.** `GET /healthz` returns `200 ok` and nothing else (no data, no version, no session). It returns `503 unavailable` if the mock HMIS is not answering.
 
-- **One** uvicorn worker (no `--workers`).
-- **One** Render instance: no scaling, and no autoscaling (free and Starter instances do not autoscale anyway).
-- A restart signs everyone out. That is expected for a demo.
+**The hosted configuration** is `config/hosted.yaml`, read only by `serve_hosted.py` on top of `config/settings.yaml`:
 
-## 3. Fresh synthetic data at every start
-
-- The mock HMIS reloads `sample-data/hmis_seed.yaml` every time it starts (it already does: `MockHmisStore.reset()`), into `data/mock_hmis.db`.
-- The app gets a **new, empty database** at every start (a fresh file in a temporary folder), so drafts, the audit, and sessions start empty.
-- A new demo marker comes with the new database, so a phone or laptop that used the demo before clears what it saved the next time it connects (the existing demo-reset behavior).
-- Render's disk is temporary, so a restart, a redeploy, or a free instance waking up after it sleeps **always resets the demo**. Nothing persists, by design.
-
-## 4. Health check
-
-A new route, `GET /healthz`, returns `200` with the body `ok` and nothing else: no data, no version, no demo marker, no session. It returns `503` if the mock HMIS is not answering on 127.0.0.1, so Render restarts the service. Render's health check path is `/healthz`.
-
-## 5. Python, dependencies, build, and start
-
-| Item | Value |
+| Setting | On the host |
 |---|---|
-| Python | **3.13.14** (the version the tests run on), pinned with a `.python-version` file in the repo root, which Render reads. |
-| Dependency file | A new `requirements-hosted.txt` with exact versions (`==`) of the runtime packages from the tested `.venv`: FastAPI, uvicorn, httpx, pydantic, PyYAML, python-dotenv, jsonschema, cryptography, and their dependencies. **No** pytest, faster-whisper, or model. |
-| Build command | `pip install -r requirements-hosted.txt` |
-| Start command | `python scripts/serve_hosted.py` |
+| Parser | `rule_stub`: no language model, no key. No REALLMS setting or key exists anywhere in the hosted files. |
+| Email channel | off |
+| Demo | the Demo only **Simulate offline** switch on; the **demo reset route off** (a restart resets the demo); draft content views off |
+| Dictation | `off` (see [Dictation on the host](#dictation-on-the-host)) |
+| Cookies | `cookie_secure: true` (always Secure), with `HttpOnly` and `SameSite=Strict` as everywhere |
+| Proxy | `web.proxy.trust_forwarded: true` (only here; off by default everywhere else) |
 
-The repo is not installed as a package: the app finds `ui/web/`, `config/`, and `sample-data/` relative to the checkout, so it runs from the repo folder, as it does locally.
+**Behind Render's HTTPS proxy.** Render ends HTTPS and forwards plain HTTP with `X-Forwarded-For`, `X-Forwarded-Proto`, and the original `Host`.
 
-## 6. Hosted configuration
+- The app trusts those headers **only** because `config/hosted.yaml` turns on `web.proxy.trust_forwarded`. Everywhere else the setting is off, and the plain entry point (`python -m app`) also tells uvicorn not to read forwarded headers.
+- **The client address** for the sign-in limits is one entry of `X-Forwarded-For`, counted **from the right** (`client_address_from_right`, 1 by default). Render reportedly appends to whatever arrived instead of replacing it, so the leftmost entries can be written by the client itself. Counting from the right means a client cannot choose its own address: it cannot dodge the per-address attempt limit, and it cannot spend someone else's. Tests prove both. If Render puts another proxy (Cloudflare) in front and the rightmost entry turns out to be that proxy's address, set `INTAKE_PROXY_CLIENT_FROM_RIGHT=2` (see [Check it after deploying](#check-it-after-deploying)).
+- The per-username lockout (5 failures in 15 minutes) works on the username whatever the address. Anyone who knows a demo username can lock it for 15 minutes by failing 5 times. That is the existing design (IT-3); for the demo, keep the link to the team.
+- **The scheme** is the rightmost `X-Forwarded-Proto`, so the app knows it is HTTPS: HSTS is sent, and cookies are Secure (they are Secure on the host in any case).
+- **The offline sign-out origin check** compares the `Origin` host with the `Host` header. Render keeps `Host` as `<name>.onrender.com`, so they match: an offline sign-out still finishes on reconnection, and a request from another site gets 403. A test sends Render-style headers both ways. If every offline sign-out were refused with "This request must come from the app", it would mean `Host` was being rewritten; Render does not do that.
 
-A small overlay, `config/hosted.yaml`, read only by `serve_hosted.py` on top of `config/settings.yaml`:
+**Security headers** on every response: `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=(), usb=()`, and `Strict-Transport-Security` over HTTPS. The app's files keep their strict Content-Security-Policy, and `/api` answers stay `no-store`. `/robots.txt` disallows everything, and the pages carry `<meta name="robots" content="noindex, nofollow">`.
 
-| Setting | Hosted value | Why |
-|---|---|---|
-| Parser | `rule_stub` | No REALLMS key on the host, and none anywhere in the hosted config. `INTAKE_PARSER` is ignored by the hosted entry point. |
-| Email channel | off | The web app only. |
-| Demo mode | on: the demo accounts and the Demo only "Simulate offline" switch | See decision A below. |
-| Dictation | `off` by default; one setting turns it on | See section 9. |
-| Draft content views | off | Demo-only views of draft contents are not needed. |
-| Cookies | `cookie_secure: true` | Always Secure on the host. |
-| Retention | `demo` | As locally. |
+**The banner.** Every screen shows, always: **"Demo with synthetic data. Do not enter real client information."** It is in the static app shell, so it shows signed out, offline, and for every role.
 
-A test checks that `config/hosted.yaml` and `render.yaml` hold no secret values, no key-shaped strings, and no REALLMS key, URL, or `LLM_*` variable.
+**The service worker and the manifest** use only relative paths, and no file in the app names `http://`, `localhost`, or `127.0.0.1` (a test checks). Service workers and the Web Crypto API need a secure context: Render's HTTPS provides it. The production-like local test confirms the app installs and its service worker takes control; the one thing only Render can show is the same over a real certificate (step 3 of [Check it after deploying](#check-it-after-deploying)).
 
-## 7. Environment variables to set in Render (names only)
+**Files:** `scripts/serve_hosted.py` (start command), `config/hosted.yaml` (hosted settings), `requirements-hosted.txt` (exact versions of the runtime packages the tests run on, no test tools and no dictation), `.python-version` (`3.13.14`), `render.yaml` (optional blueprint, no secret values), `app/proxy.py` (the proxy setting).
 
-| Name | Required | What it is |
-|---|---|---|
-| `INTAKE_SEAL_PRIVATE_KEYS` | Yes | The private key that opens notes sealed on a device. Generate a new one for the host with `python scripts/make_seal_key.py --print-for-host` (a new option that prints the value once, for pasting into Render, and does not touch `.env`). Never reuse your local key. |
-| `DEMO_PASSWORD_J_ALVAREZ` | Yes | The worker account. |
-| `DEMO_PASSWORD_SUPERVISOR` | Yes | The supervisor account. |
-| `DEMO_PASSWORD_STAFF` | Yes | The staff account. |
-| `DEMO_PASSWORD_M_CHEN` | No | A second worker, for showing two workers on one device. Unset: that account cannot sign in. |
-| `PYTHON_VERSION` | No | Only if Render ignores `.python-version`: `3.13.14`. |
-| `PORT` | Set by Render | Do not set it yourself. |
+## Before you publish: checklist
 
-**Never set** `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, or `INTAKE_PARSER` on the host. `INTAKE_MATCH_KEY` is not needed: in demo mode a random one is made in memory at each start.
+- [ ] **Synthetic data only.** Nobody enters real client information, ever. The banner says so; say it again when you share the link.
+- [ ] **New passwords**, made for this demo and **used nowhere else**: not your local `.env` passwords, not any personal or university password. Long and random (a password manager's generator, 20 or more characters).
+- [ ] **A new sealing key** made for the host (below). Not your local `.env` key.
+- [ ] **No language model key on the host.** Do not add `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `INTAKE_PARSER`, or `DICTATION_API_KEY` in Render. The service refuses to start if one is set. REALLMS is an IU-only service and is never used on the host.
+- [ ] **The link goes only to Mayer and the team**, never in a public channel, slide, or repository. The site is `noindex`, but anyone with the link can open the sign-in page.
+- [ ] **Passwords are shared separately from the link** (for example, the link by email and the passwords in person or by a separate message), and never in the repository.
+- [ ] You know how to **take it down** afterward (below).
 
-## 8. Cookies and the origin check behind Render's HTTPS proxy
+## Set it up in Render, step by step
 
-Render ends HTTPS at its proxy and forwards plain HTTP to the service, with `X-Forwarded-Proto: https` and the original `Host` header (`<name>.onrender.com`).
+You need a Render account, and Render's GitHub app allowed to read `cojosted-MSIS/Goodwill-Captsone-Repo`. The repository belongs to an organization, so the first time an organization owner may have to approve Render's access.
 
-- **Today this is a problem.** Uvicorn trusts forwarded headers only from 127.0.0.1, so behind Render the app would see `http`. With `cookie_secure: auto` the session cookie would then go out **without** the Secure flag. It would still work, because the browser talks HTTPS to Render, but it is wrong.
-- **The fix:** the hosted entry point runs uvicorn with `proxy_headers=True` and `forwarded_allow_ips="*"`. That is safe only because Render's proxy is the only way in. The hosted config also sets `cookie_secure: true`, so the cookie is Secure even if a header were missing. `SameSite=Strict` and `HttpOnly` are unchanged.
-- **The Host header is kept** by Render, and the app does not rewrite it.
-- **The sign-out-device origin check** compares the `Origin` header's host (`<name>.onrender.com`) with the `Host` header (`<name>.onrender.com`). Behind Render they match, so an offline sign-out still finishes on reconnection, and a request from another site is still refused. The browser sends `Origin` on this same-origin POST, as it does locally. I will prove both cases with a test that sends Render-style headers to the hosted app: same host passes, another host gets 403. If Render ever rewrote `Host` to an internal name, the check would refuse every device sign-out; the test and the instructions name that symptom so it can be spotted.
-- **HSTS** is sent only when the request came over HTTPS.
+**1. Make the sealing key (on your laptop).** In the repository folder:
 
-## 9. Dictation on the host
+```bash
+python scripts/make_seal_key.py --print-for-host
+```
 
-Off by default (`dictation.provider: off` in `config/hosted.yaml`), so the hosted demo needs no model download and no extra memory. The button says dictation is not set up, and Scenario G uses the typed text. Turning it on is one setting (`dictation.provider: local` in `config/hosted.yaml`) plus adding `faster-whisper==1.2.1` and `av==18.0.0` to the build. I will **measure the memory** it needs (the model loaded and one transcription running) and write the number here. On Render's free and Starter instances (512 MB), it may not fit next to the app. The first start would also download the 148 MB model, every time the disk resets.
+It prints a key ID and then one long line: the key. It is shown once and written to no file, and your `.env` is not changed. Keep the window open until you have pasted the line in step 3, then clear the terminal. Do not run it where the screen is recorded or shared, and do not paste the key into a chat, an email, or a file.
 
-## 10. Security headers and search engines
+**2. Choose three new passwords**, one each for the worker (`j.alvarez`), the supervisor (`outreach.supervisor`), and staff (`outreach.staff`). Keep them in your password manager only.
 
-Added for every response (and the existing Content-Security-Policy, `nosniff`, and `no-referrer` stay on the app's files):
+**3. Create the web service** in the Render dashboard (https://dashboard.render.com):
 
-- `X-Robots-Tag: noindex, nofollow`, plus `<meta name="robots" content="noindex, nofollow">` in `index.html` and `offline.html`, and a `/robots.txt` that disallows everything.
-- `Strict-Transport-Security: max-age=31536000` (over HTTPS only), `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, and `Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=(), usb=()`.
-- `/api` answers stay `Cache-Control: no-store`.
+1. Click **New** (top right), then **Web Service**.
+2. Under **Git Provider**, choose GitHub and select **cojosted-MSIS/Goodwill-Captsone-Repo**. Click **Connect**.
+3. Fill in the form:
 
-## 11. The always-on banner
+   | Field | Value |
+   |---|---|
+   | Name | `outreach-notes-demo` (this becomes part of the URL; any name works) |
+   | Project | leave empty, or put it in a project of your choice |
+   | Language | **Python 3** |
+   | Branch | **deploy-demo** |
+   | Region | **Ohio (US East)** |
+   | Root Directory | leave empty |
+   | Build Command | `pip install -r requirements-hosted.txt` |
+   | Start Command | `python scripts/serve_hosted.py` |
+   | Instance Type | **Free** |
 
-Every screen shows, at the top and always visible: **"Demo with synthetic data. Do not enter real client information."** It is in the static app shell (`index.html`), so it shows offline, signed out, and for every role. A screen test checks it.
+4. Under **Environment Variables**, click **Add Environment Variable** for each of these. Type the name exactly; paste the value; never put a value anywhere else.
 
-## 12. The service worker and the manifest over HTTPS
+   | Name | Value |
+   |---|---|
+   | `INTAKE_SEAL_PRIVATE_KEYS` | the key line from step 1 |
+   | `DEMO_PASSWORD_J_ALVAREZ` | the worker password from step 2 |
+   | `DEMO_PASSWORD_SUPERVISOR` | the supervisor password |
+   | `DEMO_PASSWORD_STAFF` | the staff password |
+   | `PYTHON_VERSION` | `3.13.14` (Render also reads `.python-version`; setting both is harmless) |
 
-Both use relative paths (`start_url` and `scope` are `./`, the worker registers `sw.js` relative to `/app/`), and nothing names `http://` or `127.0.0.1`. Service workers and the Web Crypto API need a secure context: `localhost` counts locally, and Render's HTTPS with a valid certificate counts when hosted. I will add a check that the shell holds no absolute local address. I will also try the offline browser test over a local HTTPS proxy with a self-signed certificate. If Chrome refuses a service worker on a self-signed certificate even with test flags, I will say so; the real HTTPS check then happens once on Render, with a short checklist in this file.
+   Do **not** add `PORT` (Render sets it), `DEMO_PASSWORD_M_CHEN` (left unset on purpose), or anything starting with `LLM_`.
 
-## 13. Testing it locally like production
+5. Open **Advanced**:
+   - **Health Check Path**: `/healthz`
+   - **Auto-Deploy**: **Off** (so a later push to the branch does not change the demo while Mayer is using it; deploy by hand with **Manual Deploy**)
+   - Leave everything else as it is. Do not add a disk.
 
-- `scripts/serve_hosted.py` run locally with `PORT` and the required variables set (random passwords and a new key, made by the test, never printed).
-- The existing real-browser tests (offline, sync, demo reset, simulate offline, dictation-off state) and the web demo with `--auto`, pointed at the hosted entry point instead of the usual two-process setup.
-- New tests: startup refuses each missing variable by name and never prints a value; the mock HMIS is not reachable on any address other than 127.0.0.1; `/healthz` returns only `ok`; a restart reloads the seed and empties the app's database; Render-style proxy headers give Secure cookies and the origin check passes for the same host and refuses another; the security headers, `noindex`, and the banner are present; the hosted config holds no secrets and no REALLMS key.
+6. Click **Deploy Web Service** (or **Create Web Service**). The build takes a few minutes. The log ends with a line starting `Hosted demo: parser rule_stub, email off, dictation off, demo reset route off, Simulate offline switch on.` If it says `The hosted demo cannot start:`, it names the missing or wrong variable: fix it under **Environment** and click **Manual Deploy**, then **Deploy latest commit**.
 
-## 14. render.yaml (optional blueprint)
+**4. Find the URL.** It is at the top of the service's page, under the name: `https://outreach-notes-demo.onrender.com` (with your name). The app is at that address followed by `/app/`.
 
-A `render.yaml` with the service type, runtime, region, plan, build and start commands, health check path, and every environment variable **by name with `sync: false`**, so Render asks you for the values and none is in the repo.
+**Using the blueprint instead (optional).** `render.yaml` describes the same service. In the dashboard: **New**, then **Blueprint**, choose the repository and branch `deploy-demo`, and Render asks for each secret (they are marked `sync: false`, so no value is in the file). Then continue at step 4.
 
-## 15. The live REALLMS test
+## Check it after deploying
 
-`tests/test_llm_live.py` gets a `live_reallms` marker that is skipped unless asked for (`pytest -m live_reallms`), so the normal suite never calls the external service. Documented in the README.
+1. **Health:** open `https://<your-url>/healthz`. It shows `ok`.
+2. **Sign in and look around:** open `https://<your-url>/app/` and sign in as `j.alvarez`. The banner is at the top of every screen, and the Simulate offline switch (marked Demo only) is under the status line.
+3. **HTTPS, the service worker, and offline:** in Chrome, open DevTools (F12), **Application** tab, **Service workers**: it shows `sw.js` as activated and running. Then **Network**, choose **Offline**: the status line says Offline, a note can be saved on the device, and back online it uploads by itself.
+4. **The client address the limits use:** open `https://<your-url>/api/v1/client-address`. It shows `{"address": "..."}`. Compare it with your own public address (for example from a "what is my IP" search).
+   - If it is **your** address, the setting is right.
+   - If it is not yours, and is the same for everyone (a proxy's address, often starting `104.`, `172.64` to `172.71`, or `162.158`), add the variable `INTAKE_PROXY_CLIENT_FROM_RIGHT` with the value `2`, deploy again, and check again.
+   - Spoofing check: from a terminal, `curl -H "X-Forwarded-For: 1.2.3.4" https://<your-url>/api/v1/client-address` must still show your real address, not `1.2.3.4`.
+5. **The demo marker:** in Render, click **Manual Deploy**, then **Restart service** (or wait for the Free instance to sleep and wake). Sign in again: the drafts from before are gone. That is the expected reset.
 
-## 16. Documents I will write after your OK
+## Dictation on the host
 
-- The rest of this file: the exact Render dashboard steps (new web service from GitHub, repo and branch `deploy-demo`, region, instance type, build and start commands, environment variables by name, health check path, where to find the URL), how to make the sealing key and where to paste it, how to rotate or revoke everything afterward, how to take the service down, and a pre-publish checklist (synthetic data only, new passwords used nowhere else, no REALLMS key on the host, the link shared only with Mayer and the team).
-- `docs/DEMO_SHEET.md`: a one-page sheet for Mayer, covering the link placeholder, the accounts with password placeholders, what to try as worker, supervisor, and staff, what is simulated, and that the first load can take about a minute and the demo resets when the service restarts.
+Off by default: the button says dictation is not set up, and Scenario G uses the typed text. Measured on this laptop:
+
+| | App process (peak) | Mock HMIS | Total |
+|---|---|---|---|
+| Dictation off | about 90 MB | about 60 MB | **about 150 MB** |
+| Dictation on (base model loaded, two 30-second clips) | about 415 MB | about 60 MB | **about 475 MB** |
+
+Render's Free instance has 512 MB, so with dictation on it would run within about 40 MB of the limit and could be stopped for running out of memory. Turning it on needs an instance with **at least 1 GB** (Render's Standard type, 2 GB, is the next size up from Starter's 512 MB), and:
+
+1. In `config/hosted.yaml`, set `dictation: provider: "local"`.
+2. Add `faster-whisper==1.2.1` and `av==18.0.0` to `requirements-hosted.txt` (about 90 MB more to install).
+3. Expect the first clip after every start to wait while the 148 MB model downloads (the disk is reset at every start).
+
+The production speech-to-text provider is a separate decision (GW-20).
+
+## After the demo: rotate, revoke, and take it down
+
+- **To take it down:** in Render, open the service, **Settings**, scroll to the bottom, and click **Delete Web Service** (type the name to confirm). The URL stops working at once, and the data was never kept anyway. To pause instead, click **Suspend Web Service** on the same page; **Resume** brings it back as a fresh demo.
+- **Revoke the passwords:** they exist only in Render's environment and your password manager. Deleting the service deletes them. Delete them from your password manager too, and never reuse them.
+- **Revoke the sealing key:** it exists only in Render's environment. Deleting the service deletes it. Nothing else holds it, and no note sealed with it survives a restart.
+- **Rotate during the demo** (if a password or the key may have leaked): change the value under **Environment** and save; Render redeploys, which also resets the demo and signs everyone out. For the key, run `python scripts/make_seal_key.py --print-for-host` again and replace the old value (there is no need to keep the old key: queued notes do not survive a restart).
+- **Render's GitHub access:** if Render should not keep reading the repository, remove it under GitHub, **Settings**, **Applications** (for the organization, an owner does this).
+
+## Test it locally like production
+
+```bash
+# The hosted entry point, as on Render (PORT and the variables from your environment, never .env):
+PORT=10000 INTAKE_SEAL_PRIVATE_KEYS=... DEMO_PASSWORD_J_ALVAREZ=... DEMO_PASSWORD_SUPERVISOR=... DEMO_PASSWORD_STAFF=... python scripts/serve_hosted.py
+
+# The web demo against it (passwords and key from .env; needs DEMO_PASSWORD_SUPERVISOR there too):
+python scripts/demo.py --hosted --auto 0 --no-browser --exit --offline-method devtools
+
+# The tests: the hosted config, the proxy and the sign-in limits, headers, and the start checks:
+pytest tests/test_hosted.py
+# Real Chrome through the real start command (banner, installable app, offline with DevTools and the switch,
+# Confirm, client details, dictation off, supervisor and staff, cookies, storage, and the network checks):
+pytest tests/test_hosted_browser.py
+# Any other browser scenario through the hosted entry point:
+INTAKE_BROWSER_ENTRY=hosted pytest tests/test_offline_browser.py
+```
+
+The older offline browser tests go offline by stopping and restarting the server. On the host, a restart is a new demo and the device clears itself (by design), so those scenarios do not apply there; `tests/test_hosted_browser.py` covers offline on the host with DevTools network emulation and the Demo only switch, which is how offline happens on a hosted demo.
 
 ## Decisions (approved Nov 30, 2026)
 
-- **A. The demo reset on the host.** Today the Simulate offline switch exists only when the demo reset is on, and with the reset on, **any signed-in worker can reset the demo for everyone** (`POST /api/v1/demo/reset`). I recommend separating the two: a new setting `demo.simulate_offline_switch`, on for the host, with the reset route **off** on the host (a restart resets the demo anyway). The alternative is to keep both on and accept that a reviewer could reset the demo mid-session.
-- **B. Instance type.** I recommend **Free** for a short review: it costs nothing, but it sleeps after about 15 minutes idle, and the first visit then takes about a minute (the sheet says so). **Starter** (paid) does not sleep. Both have 512 MB of memory, which is enough with dictation off.
-- **C. Region.** I recommend **Ohio (US East)**, the closest region to Indianapolis.
-- **D. `DEMO_PASSWORD_M_CHEN`.** Optional (second worker). I recommend leaving it unset unless you want to show two workers on one device.
-
-**Approved:** A, separate the switch from the reset (switch on, reset route off on the host). B, Free. C, Ohio (US East). D, leave `DEMO_PASSWORD_M_CHEN` unset.
-
-**Added at approval:**
-1. Trusting the proxy's forwarded headers is an explicit setting, **off by default** and on only in the hosted config. It is not a general change.
-2. The sign-in lockout and the per-address attempt limit must see the real client address from the proxy's forwarded header, not the proxy's own address for everyone, and a forwarded header a client writes itself must not let it dodge the limit or lock out others. Both are tested.
+- **A.** The Simulate offline switch is separate from the demo reset: the switch is on, and the reset route is off on the host (a restart resets the demo). Locally, `--demo-reset` still turns on both.
+- **B.** Instance type: Free (sleeps after about 15 minutes idle; the first visit then takes about a minute).
+- **C.** Region: Ohio (US East).
+- **D.** `DEMO_PASSWORD_M_CHEN` is left unset (that account cannot sign in on the host).
+- Trusting the proxy's forwarded headers is an explicit setting, off by default and on only in the hosted config.
+- The sign-in limits see the real client address behind the proxy, and a forwarded header written by a client cannot dodge them or spend someone else's; both are tested.

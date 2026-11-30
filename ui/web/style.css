@@ -78,6 +78,8 @@ ul, ol { margin: 6px 0; padding-left: 22px; }
 .demo-switch .btn { margin: 0; }
 .demo-switch [aria-checked="true"] { border-color: var(--amber-ink); background: var(--amber-bg); color: var(--amber-ink); }
 .foot { color: var(--muted); font-size: 14px; padding-top: 10px; padding-bottom: 18px; }
+/* Always shown, on every screen, online and offline (the hosted demo). */
+.demo-banner { margin: 0; padding: 8px 16px; background: var(--amber-bg); color: var(--amber-ink); border-bottom: 2px solid var(--amber-ink); font-size: 15px; text-align: center; }
 .back { margin: 6px 0 0; }
 .back a { display: inline-flex; align-items: center; min-height: 48px; }
 

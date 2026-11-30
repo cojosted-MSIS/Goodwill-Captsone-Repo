@@ -78,6 +78,10 @@ A microphone button on the note screens records up to 120 seconds; the server tu
 
 **Choosing the speech-to-text provider for production.** The production speech-to-text provider is chosen by Goodwill and DeveloperTown with Goodwill IT (GW-20): for example a self-hosted model on Goodwill's own servers, or a vendor under an agreement that covers client data. If a hosted service is used, the audio of a worker describing a neighbor leaves Goodwill's control. The `dictation.provider` setting and the provider adapter (`app/dictation.py`, one small class per provider behind the same interface) make the swap a configuration change rather than a rewrite: an OpenAI-compatible service needs only `dictation.hosted` and its key; any other API needs one new adapter class, and nothing else changes.
 
+## The hosted demo (Render)
+
+`docs/DEPLOY.md` runs the demo as one Render web service: `scripts/serve_hosted.py` starts the mock HMIS on 127.0.0.1 only and the app on `PORT`, with `config/hosted.yaml` (rule-based parser, email and dictation off, the Demo only switch on, the reset route off, Secure cookies, and the proxy's forwarded headers trusted). Trusting the proxy is the setting `web.proxy.trust_forwarded`, off by default; the client address for the sign-in limits is counted from the right of `X-Forwarded-For`, so a client cannot choose it (`app/proxy.py`). This is a demo setup only: production hosting is IT-5.
+
 ## How offline works, and what protects it
 
 - **Capture only.** A note written offline, or one whose upload fails, is checked for full SSNs on the device (the same rules as the server, tested against one shared table), then **sealed**: a new AES-GCM key for each note, wrapped with the server's RSA-OAEP public key. The device keeps the envelope and a few clear fields (owner, kind, time saved, status, Idempotency-Key), never the text or title, and **holds no key that can read it back**. My notes shows "Note saved 10:31 AM" and a status: Saved on device, Uploading, Uploaded, or Needs attention.

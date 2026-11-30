@@ -74,6 +74,7 @@ FLAG_TEXT = "Entered as a different person although the last four SSN digits mat
 SHOWN_ON_SCREEN = ("review", "verification")
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 DEMO_EPOCH_HEADER = "X-Demo-Epoch"
+DEMO_SWITCH_HEADER = "X-Demo-Switch"  # the Demo only Simulate offline switch exists
 KEY_FORMAT = re.compile(r"[A-Za-z0-9._:-]{8,200}")  # a UUID fits; spaces and very long keys do not
 # Why a sealed note was refused, in fixed words: a device shows these, so they never hold note text.
 SEALED_UNREADABLE = "This note could not be opened by the server, so nothing was drafted."
@@ -385,15 +386,22 @@ def install(app: FastAPI, service: IntakeCore, users: UserDirectory, sealer: Sea
         }
 
     router = APIRouter(prefix=PREFIX)
+    # Demo mode: a new database is a new demo, so a device that used an earlier one clears itself.
+    demo_mode = reset_everything is not None or config.settings.demo.simulate_offline_switch
+    if demo_mode and not store.demo_epoch():
+        store.set_demo_epoch(secrets.randbelow(2**31 - 1) + 1)
 
     # ---------------------------------------------------------------- sign-in and sessions
 
     @router.get("/ping")
     def ping(response: Response) -> dict:
-        """Can the server be reached? The app's connection check. Holds nothing. With the demo reset on, it
-        also says which demo this is, so an open app knows when to clear the device."""
-        if reset_everything is not None:
+        """Can the server be reached? The app's connection check. Holds nothing. In demo mode (the reset or the
+        Simulate offline switch) it also says which demo this is, so an open app knows when to clear the device,
+        and whether the switch is offered."""
+        if demo_mode:
             response.headers[DEMO_EPOCH_HEADER] = str(store.demo_epoch())
+        if config.settings.demo.simulate_offline_switch:
+            response.headers[DEMO_SWITCH_HEADER] = "1"
         return {"ok": True}
 
     @router.get("/auth/csrf")
@@ -614,9 +622,6 @@ def install(app: FastAPI, service: IntakeCore, users: UserDirectory, sealer: Sea
     # The web demo's reset, only when switched on. Guarded like the email demo's: this machine's mock HMIS only.
 
     if reset_everything is not None:
-        if not store.demo_epoch():  # a new database is a new demo: a device from an earlier run clears itself
-            store.set_demo_epoch(secrets.randbelow(2**31 - 1) + 1)
-
         @router.post("/demo/reset")
         def demo_reset(body: DemoResetIn, user: User = writes_as_worker) -> dict:
             if body.confirm.strip().lower() != CONFIRM_PHRASE:

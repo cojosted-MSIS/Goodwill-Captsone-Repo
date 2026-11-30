@@ -109,3 +109,47 @@ def fresh_servers(app_port: int = 8000, parser: str = "rule_stub", model: str | 
                 hmis.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 hmis.kill()
+
+
+NEVER_ON_HOST = ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "INTAKE_PARSER", "DICTATION_API_KEY")
+
+
+@contextmanager
+def hosted_servers(app_port: int = 8000) -> Iterator[Servers]:
+    """The hosted demo's real start command (scripts/serve_hosted.py), run locally: the mock HMIS on 127.0.0.1
+    only and the app on this port, with the hosted config. The passwords and the sealing key come from the
+    environment (the web demo loads them from .env); any language model setting is left out, as on the host.
+    Stopping it stops both, and starting it again is a new demo, as a restart on the host is."""
+    hmis_url = load_config().settings.hmis_base_url
+    for port in (urlparse(hmis_url).port or 80, app_port):
+        if port_in_use(port):
+            sys.exit(f"Port {port} is in use. Stop whatever is running there (an earlier mock HMIS or app) and retry.")
+    logs = Path(tempfile.mkdtemp(prefix="hosted-demo-logs-"))
+    env = {k: v for k, v in os.environ.items() if k not in NEVER_ON_HOST}
+    env["PORT"] = str(app_port)
+    app_url = f"http://127.0.0.1:{app_port}"
+    proc: subprocess.Popen | None = None
+
+    def start_app() -> None:
+        nonlocal proc
+        if proc is None:
+            proc = subprocess.Popen([sys.executable, "scripts/serve_hosted.py"], cwd=ROOT, env=env,
+                                    stdout=open(logs / "hosted.log", "a"), stderr=subprocess.STDOUT)
+            wait_until_up(f"{app_url}/healthz", seconds=60)
+
+    def stop_app() -> None:
+        nonlocal proc
+        if proc is not None:
+            proc.kill()  # the mock HMIS child goes with it
+            proc.wait(timeout=10)
+            proc = None
+            for _ in range(50):
+                if not port_in_use(urlparse(hmis_url).port or 80):
+                    break
+                time.sleep(0.2)
+
+    try:
+        start_app()
+        yield Servers(app_url, hmis_url, logs, stop_app, start_app, lambda: proc is not None)
+    finally:
+        stop_app()

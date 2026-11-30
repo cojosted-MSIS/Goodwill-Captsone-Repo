@@ -57,12 +57,20 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def run_scenario(script: str, tmp: Path, **extra) -> tuple[dict, str, dict]:
+HOSTED_ENTRY_ENV = "INTAKE_BROWSER_ENTRY"  # "hosted": run every browser scenario through scripts/serve_hosted.py (docs/DEPLOY.md)
+NEVER_ON_HOST = {name: "" for name in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "INTAKE_PARSER", "DICTATION_API_KEY")}
+
+
+def run_scenario(script: str, tmp: Path, env_extra: dict | None = None, **extra) -> tuple[dict, str, dict]:
+    if os.environ.get(HOSTED_ENTRY_ENV) == "hosted":
+        extra = {**extra, "entry": "hosted"}
+        env_extra = {**NEVER_ON_HOST, **(env_extra or {})}
     passwords = {name: secrets.token_urlsafe(18) for name in PASSWORD_VARS}
     log = tmp / "app.log"
     plan = {"browser": chrome(), "python": sys.executable, "root": str(REPO_ROOT), "port": free_port(), "db": str(tmp / "intake.db"), "log": str(log),
-            "env": {**passwords, SEAL_KEYS_ENV: seal_key(), "PYTHONUNBUFFERED": "1"}, "password": passwords["DEMO_PASSWORD_J_ALVAREZ"],
-            "passwords": {"j_alvarez": passwords["DEMO_PASSWORD_J_ALVAREZ"], "m_chen": passwords["DEMO_PASSWORD_M_CHEN"]}, "note": NOTE, **extra}
+            "env": {**passwords, SEAL_KEYS_ENV: seal_key(), "PYTHONUNBUFFERED": "1", **(env_extra or {})}, "password": passwords["DEMO_PASSWORD_J_ALVAREZ"],
+            "passwords": {"j_alvarez": passwords["DEMO_PASSWORD_J_ALVAREZ"], "m_chen": passwords["DEMO_PASSWORD_M_CHEN"],
+                          "supervisor": passwords["DEMO_PASSWORD_SUPERVISOR"], "staff": passwords["DEMO_PASSWORD_STAFF"]}, "note": NOTE, **extra}
     run = subprocess.run([node(), str(REPO_ROOT / "tests" / "browser" / script)], input=json.dumps(plan), text=True, encoding="utf-8",
                          capture_output=True, check=False, timeout=480, env=os.environ.copy())
     assert run.returncode == 0, run.stderr[-3000:]

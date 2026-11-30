@@ -48,7 +48,7 @@ from pathlib import Path
 
 import httpx
 
-from servers import ROOT, fresh_servers
+from servers import ROOT, fresh_servers, hosted_servers
 
 import demo_web
 from app.config_loader import load_config
@@ -349,6 +349,8 @@ def parser() -> argparse.ArgumentParser:
                     help="web demo with --auto: stop the app server, switch the browser's network off, or press the demo-only Simulate offline switch")
     ap.add_argument("--browser", help="path to Chrome or Edge, for the screens and for --auto (found automatically if omitted)")
     ap.add_argument("--no-browser", action="store_true", help="print the screens instead of opening them")
+    ap.add_argument("--hosted", action="store_true",
+                    help="web demo: run the hosted demo's real start command (scripts/serve_hosted.py) instead, as on Render")
     ap.add_argument("--exit", action="store_true", help="stop the servers after the last step")
     ap.add_argument("--parser", choices=["rule_stub", "reallms"], default="rule_stub")
     ap.add_argument("--model", help="REALLMS model (default: config/settings.yaml)")
@@ -385,6 +387,14 @@ def main() -> None:
 def signed_in(base: str, env, username: str) -> httpx.Client:
     """A browser-like session for the walkthrough. The password is read from the environment and goes only to the server."""
     client = httpx.Client(base_url=base, timeout=200)
+    if base.startswith("http://127.0.0.1"):
+        # The hosted config makes every cookie Secure. Chrome accepts that on 127.0.0.1, but this client would not
+        # send a Secure cookie back over plain HTTP, so here, on this machine only, it sends them itself.
+        def with_cookies(request: httpx.Request) -> None:
+            if client.cookies:
+                request.headers["Cookie"] = "; ".join(f"{c.name}={c.value}" for c in client.cookies.jar)
+
+        client.event_hooks["request"] = [with_cookies]
     pre = client.get("/api/v1/auth/csrf").json()["csrf_token"]
     me = client.post("/api/v1/auth/sign-in", headers={"X-CSRF-Token": pre},
                      json={"username": username, "password": env[demo_web.PASSWORD_OF[username]]})
@@ -407,9 +417,13 @@ def run_web(args: argparse.Namespace) -> None:
     problem = demo_web.missing_setup(env)
     if problem:
         sys.exit(problem)
+    if args.hosted and args.auto is not None and args.offline_method == "server":
+        sys.exit("With --hosted, a restart is a new demo (the device clears itself), as on the host. Use --offline-method devtools or simulate.")
     tools = find_tools(args) if args.auto is not None and not args.skip_offline else None
     db = Path(tempfile.mkdtemp(prefix="web-demo-db-")) / "intake.db"  # a file, so the app server can stop and start
-    with fresh_servers(args.port, parser=args.parser, model=args.model, email_channel=False, db=str(db), demo_reset=True) as servers:
+    launch = (hosted_servers(args.port) if args.hosted
+              else fresh_servers(args.port, parser=args.parser, model=args.model, email_channel=False, db=str(db), demo_reset=True))
+    with launch as servers:
         base = servers.app_url
         screen_browser = find_browser(args.browser)
         open_page = opener(screen_browser)
@@ -419,6 +433,8 @@ def run_web(args: argparse.Namespace) -> None:
                 open_page(base + page)
 
         def toggle() -> str:
+            if args.hosted:
+                return "The K key is off with --hosted: a restart is a new demo, as on the host. Use DevTools or the Simulate offline switch."
             if servers.app_running():
                 servers.stop_app()
                 return "App server stopped. The app is offline now. Press K again to start it."

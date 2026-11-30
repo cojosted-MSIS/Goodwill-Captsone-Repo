@@ -462,7 +462,8 @@ class WebWalkthrough:
         self.say("SCENARIO G: dictating a note")
         status = self._call("GET", "/api/v1/dictation")
         ready = "Dictation is set up on this server." if status["available"] else (
-            "Dictation is not set up on this server (faster-whisper is not installed), so the button says so: use the typed text below.")
+            "Dictation is not set up on this server (it is switched off, as on the hosted demo, or faster-whisper is not installed), "
+            "so the button says so: use the typed text below.")
         self._step("Speak a note instead of typing it", [
             ready,
             "In the app, click Add a visit for a client already in HMIS, then press Dictate your note.",

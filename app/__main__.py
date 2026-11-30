@@ -49,7 +49,7 @@ def main() -> None:
     if email == "on":
         print(f"Phone screens (email demo): http://{args.host}:{args.port}/ui/")
     run_housekeeping_every(service, service.config.settings.web.housekeeping_minutes * 60)
-    uvicorn.run(app, host=args.host, port=args.port)
+    uvicorn.run(app, host=args.host, port=args.port, proxy_headers=False)  # forwarded headers only via web.proxy
 
 
 if __name__ == "__main__":

@@ -15,13 +15,15 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import socket
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse, Response
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -38,6 +40,7 @@ from .email_message import EmailFormatError, IntakeEmail, parse_email_text
 from .hmis_gateway import HmisGateway
 from .hmis_reader import HmisReader
 from .match_key import load_match_key
+from .proxy import TrustedProxy
 from .review import parse_token, receipt_data, review_data, verification_data
 from .sealing import Sealer
 from .staff import run_data
@@ -115,9 +118,22 @@ CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'se
 SHELL_SALT_ENV = "INTAKE_SHELL_SALT"  # lets a test act as a new build; it changes only the service worker's version
 
 
+# Sent with every response. The demo must never be indexed, framed, or given powers it does not use.
+SECURITY_HEADERS = [
+    (b"x-robots-tag", b"noindex, nofollow"),
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"x-frame-options", b"DENY"),
+    (b"cross-origin-opener-policy", b"same-origin"),
+    (b"permissions-policy", b"microphone=(self), camera=(), geolocation=(), payment=(), usb=()"),
+]
+HSTS = (b"strict-transport-security", b"max-age=31536000")  # only over HTTPS
+
+
 class WebHeaders:
     """Every /api response says no-store, errors included, so no browser or proxy keeps one. The web
-    app's files get a strict Content-Security-Policy."""
+    app's files get a strict Content-Security-Policy. Every response gets the security headers, and HSTS
+    when it came over HTTPS (on the host, as the trusted proxy says)."""
 
     def __init__(self, app) -> None:
         self.app = app
@@ -129,16 +145,30 @@ class WebHeaders:
 
         async def with_headers(message) -> None:
             if message["type"] == "http.response.start":
-                headers = [(k, v) for k, v in message.get("headers", []) if not (path.startswith("/api/") and k.lower() == b"cache-control")]
+                ours = {k for k, _ in SECURITY_HEADERS} | {HSTS[0]}
+                headers = [(k, v) for k, v in message.get("headers", [])
+                           if not (path.startswith("/api/") and k.lower() == b"cache-control") and k.lower() not in ours]
                 if path.startswith("/api/"):
                     headers.append((b"cache-control", b"no-store"))
                 elif path.startswith("/app"):
-                    headers += [(b"content-security-policy", CONTENT_SECURITY_POLICY.encode()), (b"x-content-type-options", b"nosniff"),
-                                (b"referrer-policy", b"no-referrer")]
+                    headers.append((b"content-security-policy", CONTENT_SECURITY_POLICY.encode()))
+                headers += SECURITY_HEADERS
+                if scope.get("scheme") == "https":
+                    headers.append(HSTS)
                 message = {**message, "headers": headers}
             await send(message)
 
         await self.app(scope, receive, with_headers)
+
+
+def hmis_reachable(base_url: str, timeout: float = 1.0) -> bool:
+    """Whether something answers on the mock HMIS's address. Sends nothing."""
+    parts = urlsplit(base_url)
+    try:
+        with socket.create_connection((parts.hostname or "127.0.0.1", parts.port or 80), timeout=timeout):
+            return True
+    except OSError:
+        return False
 
 
 def shell_version() -> str:
@@ -174,6 +204,9 @@ def create_app(service: IntakeService, hmis_admin: httpx.Client | None = None,
     `dictation` turns speech into text (default: from config; False switches it off)."""
     app = FastAPI(title="Outreach intake (demo, synthetic data only)")
     app.add_middleware(WebHeaders)
+    proxy = service.config.settings.web.proxy
+    if proxy.trust_forwarded:  # only when the config says so (the hosted demo): outermost, so everything sees it
+        app.add_middleware(TrustedProxy, settings=proxy)
     if users is None:
         load_env()
         users = UserDirectory.from_environment(service.config)
@@ -196,6 +229,23 @@ def create_app(service: IntakeService, hmis_admin: httpx.Client | None = None,
     @app.get("/", include_in_schema=False)
     def home() -> RedirectResponse:
         return RedirectResponse("/ui/" if email else "/app/")
+
+    @app.get("/healthz", include_in_schema=False)
+    def health() -> PlainTextResponse:
+        """For the host's health check: "ok" and nothing else, or 503 if the mock HMIS does not answer."""
+        up = hmis_reachable(service.config.settings.hmis_base_url)
+        return PlainTextResponse("ok" if up else "unavailable", status_code=200 if up else 503)
+
+    if proxy.trust_forwarded:
+        @app.get("/api/v1/client-address", include_in_schema=False)
+        def client_address_seen(request: Request) -> dict:
+            """Behind the proxy only: the caller's own address, as the sign-in limits see it, so the operator can
+            check the proxy setting (docs/DEPLOY.md). Nothing else, and nothing about anyone else."""
+            return {"address": request.client.host if request.client else None}
+
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots() -> PlainTextResponse:
+        return PlainTextResponse("User-agent: *\nDisallow: /\n")
 
     if email:
         _email_demo_routes(app, service, hmis_admin)
